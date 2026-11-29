@@ -5,6 +5,9 @@ import { visualizer } from "rollup-plugin-visualizer";
 import Sitemap from 'vite-plugin-sitemap';
 
 export default defineConfig({
+  build: {
+    outDir: 'dist',
+  },
   plugins: [
     react(),
     visualizer({

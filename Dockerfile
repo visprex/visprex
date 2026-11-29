@@ -8,7 +8,7 @@ RUN npm ci
 
 COPY . .
 
-RUN npm run build
+RUN mkdir -p dist && npm run build
 
 # Stage 2: Build Nginx
 FROM alpine:latest AS nginx-builder
