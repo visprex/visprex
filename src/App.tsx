@@ -1,10 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Papa from 'papaparse';
 import { DataType, Schema, Value, inferSchema } from '@/schema';
 import { Dataloader, DataCard } from './components/data';
 import { NavBar } from './components/navigation';
 import { NoDatasetSelected, NoDateTimeDetected, NoNumericalColumnsForLineplot, NotEnoughNumericalColumns } from './components/errors';
-import { classNames, rowsToColumns } from './utils';
+import { classNames } from './utils';
+import { ColumnarDataset } from './utils/csv';
 import { ChartBarIcon, VariableIcon, CircleStackIcon, CubeTransparentIcon, CalculatorIcon, DocumentTextIcon, ArrowTrendingUpIcon } from '@heroicons/react/24/outline';
 
 const Histogram = lazy(() =>
@@ -70,10 +70,8 @@ export default function App() {
   const [keys, setKeys] = useState<string[]>([]);
   const [schema, setSchema] = useState<Schema[]>([]);
 
-  const handleDataParsed = useCallback((parsed: Papa.ParseResult<Record<string, Value>>) => {
-    if (!parsed.data || parsed.data.length === 0) return;
-    const nextKeys = Object.keys(parsed.data[0]);
-    const nextMatrix = rowsToColumns(parsed.data, nextKeys);
+  const handleDataParsed = useCallback(({ keys: nextKeys, matrix: nextMatrix }: ColumnarDataset) => {
+    if (nextKeys.length === 0 || nextMatrix.length === 0) return;
     const nextSchema = inferSchema(nextKeys, nextMatrix);
     setKeys(nextKeys);
     setMatrix(nextMatrix);

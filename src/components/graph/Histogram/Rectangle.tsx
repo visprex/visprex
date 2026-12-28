@@ -1,4 +1,4 @@
-import { useSpring, animated } from "@react-spring/web";
+import { memo } from "react";
 
 type RectangleProps = {
   width: number;
@@ -7,33 +7,31 @@ type RectangleProps = {
   y: number;
 };
 
-export const Rectangle = (props: RectangleProps) => {
-  const { x, y, width, height } = props;
+const RECT_STYLE = {
+  transition: "x 250ms ease-out, y 250ms ease-out, width 250ms ease-out, height 250ms ease-out",
+};
 
-  const springProps = useSpring({
-    to: { x, y, width, height },
-    config: {
-      friction: 30,
-    },
-    delay: x,
-  });
+export const Rectangle = memo((props: RectangleProps) => {
+  const { x, y, width, height } = props;
 
   if (y === undefined) {
     return null;
   }
 
   return (
-    <animated.rect
-      x={springProps.x}
-      y={springProps.y}
-      width={springProps.width}
-      height={springProps.height}
+    <rect
+      x={x}
+      y={y}
+      width={width}
+      height={height}
       opacity={0.7}
       stroke="#3F51B5"
       fill="#3F51B5"
       fillOpacity={0.3}
       strokeWidth={1}
       rx={1}
+      style={RECT_STYLE}
     />
   );
-};
+});
+Rectangle.displayName = "HistogramRectangle";

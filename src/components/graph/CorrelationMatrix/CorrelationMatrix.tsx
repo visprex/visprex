@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Schema, Value } from "@/schema";
-import { calculateCorrelations } from '@/core';
+import { calculateCorrelations, Correlation } from '@/core';
 import { Tooltip } from './Tooltip';
 import { Renderer } from './Renderer';
 
+const correlationCache = new WeakMap<Value[][], Correlation[]>();
 
 interface CorrelationMatrixProps {
     width: number;
@@ -22,7 +23,13 @@ export type InteractionData = {
 };
 
 export const CorrelationMatrix = ({ width, height, matrix, schema } : CorrelationMatrixProps) => {
-  const corr = useMemo(() => calculateCorrelations(matrix, schema), [matrix, schema]);
+  const corr = useMemo(() => {
+    const cached = correlationCache.get(matrix);
+    if (cached) return cached;
+    const computed = calculateCorrelations(matrix, schema);
+    correlationCache.set(matrix, computed);
+    return computed;
+  }, [matrix, schema]);
   const [hoveredCell, setHoveredCell] = useState<InteractionData | null>(null);
 
   return (

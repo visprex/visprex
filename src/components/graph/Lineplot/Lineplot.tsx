@@ -131,6 +131,10 @@ export const Lineplot = ({ width, height, matrix, schema, keys }: LineplotProps)
     new Date(xSchemaRange.maxUnix),
   ]);
 
+  useEffect(() => {
+    setXDomain([new Date(xSchemaRange.minUnix), new Date(xSchemaRange.maxUnix)]);
+  }, [xSchemaRange.minUnix, xSchemaRange.maxUnix]);
+
   const sortedData = useMemo(() => {
     const xCol = matrix[xAxisIdx];
     const yCol = matrix[yAxisIdx];
@@ -150,8 +154,107 @@ export const Lineplot = ({ width, height, matrix, schema, keys }: LineplotProps)
     return points;
   }, [matrix, xAxisIdx, yAxisIdx]);
 
+  const hoverStateRef = useRef<{
+    data: SeriesPoint[];
+    xScale: ReturnType<typeof scaleTime<number, number>> | null;
+    yScale: ReturnType<typeof scaleLinear<number, number>> | null;
+    lastPoint: SeriesPoint | null;
+  }>({
+    data: [],
+    xScale: null,
+    yScale: null,
+    lastPoint: null,
+  });
+
+  // Build persistent SVG groups and interaction listeners once per chart resize
   useEffect(() => {
-    if (!lineRef.current) return;
+    if (!lineRef.current || boundsWidth <= 0 || boundsHeight <= 0) return;
+
+    const svg = select(lineRef.current);
+    svg.selectAll('*').remove();
+
+    const plot = svg
+      .append('g')
+      .attr('class', 'plot-root')
+      .attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
+
+    plot
+      .append('g')
+      .attr('class', 'x-axis')
+      .attr('transform', `translate(0, ${boundsHeight})`);
+
+    plot.append('g').attr('class', 'y-axis');
+
+    plot
+      .append('path')
+      .attr('class', 'series-line')
+      .attr('fill', 'none')
+      .attr('stroke', '#3F51B5')
+      .attr('stroke-width', 2);
+
+    const interactionLayer = plot
+      .append('rect')
+      .attr('class', 'interaction-layer')
+      .attr('width', boundsWidth)
+      .attr('height', boundsHeight)
+      .attr('fill', 'none')
+      .attr('pointer-events', 'all');
+
+    const verticalLine = plot
+      .append('line')
+      .attr('class', 'vertical-guide')
+      .attr('stroke', 'grey')
+      .attr('stroke-dasharray', '4')
+      .attr('stroke-width', 2)
+      .attr('y1', 0)
+      .attr('y2', boundsHeight)
+      .style('display', 'none');
+
+    const bisect = bisector((d: SeriesPoint) => d.time).left;
+
+    interactionLayer
+      .on('mousemove', (event: MouseEvent) => {
+        const state = hoverStateRef.current;
+        const { data, xScale, yScale } = state;
+        if (data.length === 0 || !xScale || !yScale) return;
+
+        const [mouseX] = pointer(event, interactionLayer.node()!);
+        const x0Time = xScale.invert(mouseX).getTime();
+        const index = bisect(data, x0Time, 1);
+        const d0 = data[index - 1];
+        const d1 = data[index];
+        const closestPoint =
+          d0 && d1
+            ? x0Time - d0.time <= d1.time - x0Time
+              ? d0
+              : d1
+            : d0 || d1;
+
+        if (closestPoint && closestPoint !== state.lastPoint) {
+          state.lastPoint = closestPoint;
+          const xCoord = xScale(closestPoint.x);
+          setHovered({
+            xValue: closestPoint.x,
+            xPos: xCoord + MARGIN.left,
+            yValue: closestPoint.y,
+            yPos: yScale(closestPoint.y) + MARGIN.top,
+          });
+          verticalLine
+            .style('display', null)
+            .attr('x1', xCoord)
+            .attr('x2', xCoord);
+        }
+      })
+      .on('mouseout', () => {
+        hoverStateRef.current.lastPoint = null;
+        verticalLine.style('display', 'none');
+        setHovered(null);
+      });
+  }, [boundsWidth, boundsHeight]);
+
+  // Update axes and path in-place on data or domain changes (zero DOM teardown)
+  useEffect(() => {
+    if (!lineRef.current || boundsWidth <= 0 || boundsHeight <= 0) return;
 
     const minTime = xDomain[0].getTime();
     const maxTime = xDomain[1].getTime();
@@ -170,96 +273,28 @@ export const Lineplot = ({ width, height, matrix, schema, keys }: LineplotProps)
       if (y < yMin) yMin = y;
       if (y > yMax) yMax = y;
     }
-    const yDomain: [number, number] = [yMin, yMax];
+    const yDomain: [number, number] = data.length > 0 ? [yMin, yMax] : [0, 1];
 
     const yScale = scaleLinear()
       .domain(yDomain)
       .range([boundsHeight, 0]);
 
+    hoverStateRef.current.data = data;
+    hoverStateRef.current.xScale = xScale;
+    hoverStateRef.current.yScale = yScale;
+    hoverStateRef.current.lastPoint = null;
+
     const svg = select(lineRef.current);
-    svg.selectAll('*').remove();
-
-    const plot = svg.append('g')
-      .attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
-
-    const xAxis = axisBottom(xScale);
-    const yAxis = axisLeft(yScale);
-
-    plot.append('g')
-      .attr('class', 'x-axis')
-      .attr('transform', `translate(0, ${boundsHeight})`)
-      .call(xAxis);
-
-    plot.append('g')
-      .attr('class', 'y-axis')
-      .call(yAxis);
+    svg.select<SVGGElement>('.x-axis').call(axisBottom(xScale));
+    svg.select<SVGGElement>('.y-axis').call(axisLeft(yScale));
 
     const pathData = decimateForPath(data, Math.max(1000, Math.ceil(boundsWidth)));
-
     const lineGenerator = line<SeriesPoint>()
       .x(d => xScale(d.x))
       .y(d => yScale(d.y))
       .curve(curveMonotoneX);
 
-    plot.append('path')
-      .datum(pathData)
-      .attr('fill', 'none')
-      .attr('stroke', '#3F51B5')
-      .attr('stroke-width', 2)
-      .attr('d', lineGenerator);
-
-    const bisect = bisector((d: SeriesPoint) => d.time).left;
-
-    const interactionLayer = plot.append('rect')
-      .attr('width', boundsWidth)
-      .attr('height', boundsHeight)
-      .attr('fill', 'none')
-      .attr('pointer-events', 'all');
-
-    const verticalLine = plot.append('line')
-      .attr('stroke', 'grey')
-      .attr('stroke-dasharray', '4')
-      .attr('stroke-width', 2)
-      .attr('y1', 0)
-      .attr('y2', boundsHeight)
-      .style('display', 'none');
-
-    let lastPoint: SeriesPoint | null = null;
-
-    interactionLayer
-      .on('mousemove', (event: MouseEvent) => {
-        if (data.length === 0) return;
-        const [mouseX] = pointer(event, interactionLayer.node()!);
-        const x0Time = xScale.invert(mouseX).getTime();
-        const index = bisect(data, x0Time, 1);
-        const d0 = data[index - 1];
-        const d1 = data[index];
-        const closestPoint = (
-          d0 && d1 ?
-            (x0Time - d0.time <= d1.time - x0Time ? d0 : d1)
-            : d0 || d1
-        );
-
-        if (closestPoint && closestPoint !== lastPoint) {
-          lastPoint = closestPoint;
-          const xCoord = xScale(closestPoint.x);
-          setHovered({
-            xValue: closestPoint.x,
-            xPos: xCoord + MARGIN.left,
-            yValue: closestPoint.y,
-            yPos: yScale(closestPoint.y) + MARGIN.top,
-          });
-          verticalLine
-            .style('display', null)
-            .attr('x1', xCoord)
-            .attr('x2', xCoord);
-        }
-      })
-      .on('mouseout', () => {
-        lastPoint = null;
-        verticalLine.style('display', 'none');
-        setHovered(null);
-      });
+    svg.select<SVGPathElement>('.series-line').attr('d', lineGenerator(pathData) ?? '');
   }, [sortedData, xDomain, boundsWidth, boundsHeight]);
     
   return (
@@ -274,6 +309,7 @@ export const Lineplot = ({ width, height, matrix, schema, keys }: LineplotProps)
         <div className='mb-2'>
           <span className='text-gray-500 text-sm font-semibold'>Time Range Filter</span>
             <DateTimeRangeSelector
+              key={xAxisIdx}
               domain={rangeDomain}
               onChange={setXDomain}
             />

@@ -5,7 +5,7 @@ import './index.css'
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/src/service-worker.js").catch((error) => {
+    navigator.serviceWorker.register("/service-worker.js").catch((error) => {
       console.error("Service Worker registration failed:", error);
     });
   });
