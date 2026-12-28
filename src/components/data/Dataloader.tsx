@@ -1,22 +1,29 @@
 import React, { useState, useCallback } from 'react';
 import Papa from 'papaparse';
 import { Value } from '@/schema';
+import { ColumnarDataset, createColumnarAccumulator } from '@/utils/csv';
 import { bucketURL, datasets } from './constants';
 
 interface DataloaderProps {
-  onDataParsed: (data: Papa.ParseResult<Record<string, Value>>) => void;
+  onDataParsed: (dataset: ColumnarDataset) => void;
 }
 
 const Dataloader: React.FC<DataloaderProps> = ({ onDataParsed }) => {
   const [datasetIdx, setDatasetIdx] = useState<number|null>(null)
 
   const handleDownload = useCallback((idx: number) => {
-    Papa.parse<Record<string, Value>>(bucketURL + datasets[idx].name, {
+    const accumulator = createColumnarAccumulator();
+    Papa.parse<Value[]>(bucketURL + datasets[idx].name, {
       download: true,
-      complete: onDataParsed,
-      header: true,
+      header: false,
       dynamicTyping: true,
-      skipEmptyLines: true
+      skipEmptyLines: true,
+      chunk: (results) => {
+        accumulator.pushChunk(results.data);
+      },
+      complete: () => {
+        onDataParsed(accumulator.finalize());
+      },
     });
   }, [onDataParsed]);
 
@@ -26,16 +33,17 @@ const Dataloader: React.FC<DataloaderProps> = ({ onDataParsed }) => {
       const file = e.target.files?.[0];
       setFilename(file?.name || '')
       if (file) {
-        Papa.parse(file, {
-          complete: onDataParsed,
-          header: true,
+        const accumulator = createColumnarAccumulator({ replaceMissingWithZero: true });
+        Papa.parse<Value[]>(file, {
+          header: false,
           dynamicTyping: true,
-          transform: (value) => {
-            if (value === '' || value === 'NA' || value === 'NaN') {
-              return 0;
-            }
-            return value
-          }
+          skipEmptyLines: true,
+          chunk: (results) => {
+            accumulator.pushChunk(results.data);
+          },
+          complete: () => {
+            onDataParsed(accumulator.finalize());
+          },
         });
       }
     },

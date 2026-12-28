@@ -94,7 +94,8 @@ COPY nginx.conf /etc/nginx/nginx.conf
 
 COPY --from=vite-builder /app/dist /usr/share/nginx/html/
 
-RUN chmod -R 755 /usr/share/nginx/html \
+RUN find /usr/share/nginx/html/assets -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' \) -exec sh -c 'gzip -9 -k "$1" && brotli -9 -k "$1"' _ {} \; \
+    && chmod -R 755 /usr/share/nginx/html \
     && chown -R root:root /usr/share/nginx/html
 
 EXPOSE 8080
