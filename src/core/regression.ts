@@ -1,4 +1,4 @@
-import { transpose, multiply, inverse, vectorToMatrix, flatten } from "./matrix";
+import { inverse } from "./matrix";
 
 export type LinearRegressionResult = {
   coefficients: number[];
@@ -10,78 +10,94 @@ export type LinearRegressionResult = {
 };
 
 /**
- * Adds an intercept column to the design matrix if required.
- * 
- * @param {number[][]} X - The feature matrix (shape: features × samples).
- * @param {boolean} addIntercept - Whether to add an intercept term.
- * @returns {number[][]} - The design matrix with or without intercept.
+ * Computes X^T X and X^T y directly from column-major feature arrays without transposing.
  */
-function prepareDesignMatrix(X: number[][], addIntercept: boolean): number[][] {
+function computeNormalEquations(
+  X: number[][],
+  y: number[],
+  addIntercept: boolean
+): { XtX: number[][]; XtY: number[]; n: number; p: number } {
+  const numFeatures = X.length;
   const n = X[0].length;
-  return transpose(addIntercept ? [Array(n).fill(1), ...X] : X);
+  const offset = addIntercept ? 1 : 0;
+  const p = numFeatures + offset;
+
+  const XtX: number[][] = new Array(p);
+  for (let i = 0; i < p; i++) {
+    XtX[i] = new Array<number>(p).fill(0);
+  }
+  const XtY = new Array<number>(p).fill(0);
+
+  if (addIntercept) {
+    XtX[0][0] = n;
+    let sumY = 0;
+    for (let r = 0; r < n; r++) {
+      sumY += y[r];
+    }
+    XtY[0] = sumY;
+
+    for (let f = 0; f < numFeatures; f++) {
+      const col = X[f];
+      let sumX = 0;
+      for (let r = 0; r < n; r++) {
+        sumX += col[r];
+      }
+      XtX[0][f + 1] = sumX;
+      XtX[f + 1][0] = sumX;
+    }
+  }
+
+  for (let i = 0; i < numFeatures; i++) {
+    const colI = X[i];
+    const rowIdx = i + offset;
+
+    let dotY = 0;
+    let dotSelf = 0;
+    for (let r = 0; r < n; r++) {
+      const xi = colI[r];
+      dotY += xi * y[r];
+      dotSelf += xi * xi;
+    }
+    XtY[rowIdx] = dotY;
+    XtX[rowIdx][rowIdx] = dotSelf;
+
+    for (let j = i + 1; j < numFeatures; j++) {
+      const colJ = X[j];
+      let dot = 0;
+      for (let r = 0; r < n; r++) {
+        dot += colI[r] * colJ[r];
+      }
+      const colIdx = j + offset;
+      XtX[rowIdx][colIdx] = dot;
+      XtX[colIdx][rowIdx] = dot;
+    }
+  }
+
+  return { XtX, XtY, n, p };
 }
 
 /**
- * Computes regression coefficients using the Normal Equation.
- * 
- * @param {number[][]} X - Design matrix.
- * @param {number[]} y - Target vector.
- * @returns {number[]} - Flattened coefficient vector.
- * @throws {Error} If matrix inversion fails.
+ * Generates predictions directly from column-major features and coefficients.
  */
-function computeCoefficients(X: number[][], y: number[]): number[] {
-  const Xt = transpose(X);
-  const XtX = multiply(Xt, X);
-  const XtXInv = inverse(XtX);
-  if (!XtXInv) throw new Error("Matrix inversion failed.");
-  const XtY = multiply(Xt, vectorToMatrix(y));
-  return flatten(multiply(XtXInv, XtY));
-}
+function predict(X: number[][], coefficients: number[], addIntercept: boolean): Float64Array {
+  const n = X[0].length;
+  const numFeatures = X.length;
+  const offset = addIntercept ? 1 : 0;
+  const preds = new Float64Array(n);
 
-/**
- * Generates predictions based on the design matrix and coefficients.
- * 
- * @param {number[][]} X - Design matrix.
- * @param {number[]} coefficients - Model coefficients.
- * @returns {number[]} - Predicted values.
- */
-function predict(X: number[][], coefficients: number[]): number[] {
-  const predMatrix = multiply(X, vectorToMatrix(coefficients));
-  return predMatrix.map(row => row[0]);
-}
+  if (addIntercept) {
+    preds.fill(coefficients[0]);
+  }
 
-/**
- * Calculates residuals (errors) between actual and predicted values.
- * 
- * @param {number[]} y - Actual target values.
- * @param {number[]} yPred - Predicted target values.
- * @returns {number[]} - Residuals.
- */
-function computeResiduals(y: number[], yPred: number[]): number[] {
-  return y.map((val, idx) => val - yPred[idx]);
-}
+  for (let f = 0; f < numFeatures; f++) {
+    const col = X[f];
+    const b = coefficients[f + offset];
+    for (let r = 0; r < n; r++) {
+      preds[r] += b * col[r];
+    }
+  }
 
-/**
- * Calculates standard errors of the coefficients.
- * 
- * @param {number[][]} X - Design matrix.
- * @param {number[]} residuals - Residuals from the model.
- * @param {boolean} addIntercept - Whether intercept was included.
- * @returns {number[]} - Standard errors for each coefficient.
- * @throws {Error} If matrix inversion fails.
- */
-function computeStandardErrors(X: number[][], residuals: number[], addIntercept: boolean): number[] {
-  const n = X.length;
-  const p = X[0].length;
-  const SSE = residuals.reduce((sum, e) => sum + e * e, 0);
-  const sigmaSquared = SSE / (n - (p + (addIntercept ? 1 : 0)));
-
-  const Xt = transpose(X);
-  const XtX = multiply(Xt, X);
-  const XtXInv = inverse(XtX);
-  if (!XtXInv) throw new Error("Matrix inversion failed (again).");
-
-  return XtXInv.map((row, i) => Math.sqrt(row[i] * sigmaSquared));
+  return preds;
 }
 
 /**
@@ -132,20 +148,6 @@ function normalCDF(z: number): number {
 }
 
 /**
- * Computes the R-squared statistic to measure model fit.
- * 
- * @param {number[]} y - Actual target values.
- * @param {number[]} yPred - Predicted values.
- * @returns {number} - R² value.
- */
-function computeRSquared(y: number[], yPred: number[]): number {
-  const meanY = y.reduce((sum, yi) => sum + yi, 0) / y.length;
-  const SST = y.reduce((sum, yi) => sum + (yi - meanY) ** 2, 0);
-  const SSE = y.reduce((sum, yi, i) => sum + (yi - yPred[i]) ** 2, 0);
-  return 1 - (SSE / SST);
-}
-
-/**
  * Performs Ordinary Least Squares (OLS) Linear Regression.
  * 
  * @param {number[][]} X - Independent variable(s) matrix (features).
@@ -160,15 +162,48 @@ export function linearRegression(
   confidenceLevel: 0.90 | 0.95 | 0.99 = 0.95,
   addIntercept: boolean = true
 ): LinearRegressionResult {
-  const designMatrix = prepareDesignMatrix(X, addIntercept);
-  const coefficients = computeCoefficients(designMatrix, y);
-  const predictions = predict(designMatrix, coefficients);
-  const residuals = computeResiduals(y, predictions);
-  const standardErrors = computeStandardErrors(designMatrix, residuals, addIntercept);
+  const { XtX, XtY, n, p } = computeNormalEquations(X, y, addIntercept);
+  const XtXInv = inverse(XtX);
+  if (!XtXInv) throw new Error("Matrix inversion failed.");
+
+  const coefficients = new Array<number>(p);
+  for (let i = 0; i < p; i++) {
+    const row = XtXInv[i];
+    let sum = 0;
+    for (let j = 0; j < p; j++) {
+      sum += row[j] * XtY[j];
+    }
+    coefficients[i] = sum;
+  }
+
+  const predictions = predict(X, coefficients, addIntercept);
+
+  let sumY = 0;
+  let SSE = 0;
+  for (let r = 0; r < n; r++) {
+    const yi = y[r];
+    sumY += yi;
+    const err = yi - predictions[r];
+    SSE += err * err;
+  }
+
+  const meanY = sumY / n;
+  let SST = 0;
+  for (let r = 0; r < n; r++) {
+    const diff = y[r] - meanY;
+    SST += diff * diff;
+  }
+
+  const sigmaSquared = SSE / (n - (p + (addIntercept ? 1 : 0)));
+  const standardErrors = new Array<number>(p);
+  for (let i = 0; i < p; i++) {
+    standardErrors[i] = Math.sqrt(XtXInv[i][i] * sigmaSquared);
+  }
+
   const confidenceIntervals = computeConfidenceIntervals(coefficients, standardErrors, confidenceLevel);
   const zScores = computeZScores(coefficients, standardErrors);
   const pValues = zScores.map(z => 2 * (1 - normalCDF(Math.abs(z))));
-  const rSquared = computeRSquared(y, predictions);
+  const rSquared = 1 - (SSE / SST);
 
   return {
     coefficients,

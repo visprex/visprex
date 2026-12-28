@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { linearRegression, LinearRegressionResult } from '@/core';
 import { Value, Schema, NumberSchema, DataType } from '@/schema';
 
@@ -46,16 +46,14 @@ const getColumnValue = (result: LinearRegressionResult, column: ResultColumn, id
 };
 
 export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) => {
-  const numberSchema = schema.filter((item) => item.type === DataType.Number) as NumberSchema[];
+  const numberSchema = useMemo(
+    () => schema.filter((item) => item.type === DataType.Number) as NumberSchema[],
+    [schema]
+  );
 
   const [xIdxs, setXIdxs] = useState<number[]>([]);
   const [yIdx, setYIdx] = useState<number>(numberSchema[0].index);
 
-  const [featureMatrix, setFeatureMatrix] = useState<number[][]>([]);
-  const [targetVector, setTargetVector] = useState<number[]>(matrix[yIdx] as number[]);
-  
-  const [result, setResult] = useState<LinearRegressionResult | null>(null);
-  
   const [isMobile, setIsMobile] = useState(false);
   const [selectedColumn, setSelectedColumn] = useState<ResultColumn>(ResultColumn.Coefficient);
 
@@ -66,17 +64,21 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
     return () => window.removeEventListener('resize', check);
   }, []);
 
-  useEffect(() => {
-    if (xIdxs.length === 0) return;
-    setFeatureMatrix(matrix.filter((_, idx) => xIdxs.includes(idx)) as number[][]);
-    setTargetVector(matrix[yIdx] as number[]);
-  }, [matrix, xIdxs, yIdx]);
+  const featureMatrix = useMemo(
+    () => (xIdxs.length === 0 ? [] : (xIdxs.map((idx) => matrix[idx]) as number[][])),
+    [matrix, xIdxs]
+  );
 
-  useEffect(() => {
-    if (featureMatrix.length && targetVector.length) {
-      const result = linearRegression(featureMatrix, targetVector);
-      setResult(result);
+  const targetVector = useMemo(
+    () => matrix[yIdx] as number[],
+    [matrix, yIdx]
+  );
+
+  const result = useMemo(() => {
+    if (featureMatrix.length === 0 || targetVector.length === 0) {
+      return null;
     }
+    return linearRegression(featureMatrix, targetVector);
   }, [featureMatrix, targetVector]);
 
   return (

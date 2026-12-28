@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { scaleBand, scaleLinear } from "d3-scale";
 import { InteractionData } from "./CorrelationMatrix";
 
@@ -9,20 +9,31 @@ type RendererProps = {
   setHoveredCell: (hoveredCell: InteractionData | null) => void;
 };
 
-export const Renderer = ({
+const MARGIN = { top: 10, right: 50, bottom: 30, left: 30 };
+
+const colorScale = scaleLinear<string>()
+  .domain([-1, 0, 1])
+  .range(["#B22222", "#fff", "#000080"]);
+
+export const Renderer = memo(({
   width,
   height,
   data,
   setHoveredCell,
 }: RendererProps) => {
-  const margin = { top: 10, right: 50, bottom: 30, left: 30 };  
-  const boundsWidth = width - margin.right - margin.left;
-  const boundsHeight = height - margin.top - margin.bottom;
+  const boundsWidth = width - MARGIN.right - MARGIN.left;
+  const boundsHeight = height - MARGIN.top - MARGIN.bottom;
 
   const allYGroups = useMemo(() => [...new Set(data.map((d) => d.y))], [data]);
   const allXGroups = useMemo(() => [...new Set(data.map((d) => d.x))], [data]);
 
-  const domain = Array.from(new Set(data.map(function(d) { return d.x })))
+  const domainIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < allXGroups.length; i++) {
+      map.set(allXGroups[i], i);
+    }
+    return map;
+  }, [allXGroups]);
 
   const xScale = useMemo(() => {
     return scaleBand()
@@ -38,97 +49,104 @@ export const Renderer = ({
       .padding(0.01);
   }, [allYGroups, boundsHeight]);
 
-const colorScale = scaleLinear<string>()
-    .domain([-1, 0, 1])
-    .range(["#B22222", "#fff", "#000080"]);
+  const allShapes = useMemo(() => {
+    const xBandwidth = xScale.bandwidth();
+    const yBandwidth = yScale.bandwidth();
 
-  const allShapes = data.map((d, i) => {
-    const x = xScale(d.x);
-    const y = yScale(d.y);
+    return data.map((d, i) => {
+      const x = xScale(d.x);
+      const y = yScale(d.y);
 
-    if (d.coef === null || !x || !y) {
-      return null;
-    }
-
-    const yPos = domain.indexOf(d.y);
-    const xPos = domain.indexOf(d.x);
-    if (xPos > yPos) {
+      if (d.coef === null || !x || !y) {
         return null;
-    }
+      }
 
-    return (
-      <rect
-        key={i}
-        r={4}
-        x={xScale(d.x)}
-        y={yScale(d.y)}
-        width={xScale.bandwidth()}
-        height={yScale.bandwidth()}
-        opacity={0.7}
-        fill={d.coef ? colorScale(d.coef): "gray"}
-        rx={5}
-        stroke={"white"}
-        onMouseEnter={() => {
-          setHoveredCell({
-            xLabel: d.x,
-            yLabel: d.y,
-            xPos: x + xScale.bandwidth() + margin.left,
-            yPos: y + xScale.bandwidth() / 2 + margin.top,
-            value: Math.round(d.coef * 100) / 100,
-          });
-        }}
-        onMouseLeave={() => setHoveredCell(null)}
-        cursor="pointer"
-      />
-    );
-  });
+      const yPos = domainIndex.get(d.y) ?? -1;
+      const xPos = domainIndex.get(d.x) ?? -1;
+      if (xPos > yPos) {
+        return null;
+      }
 
-  const xLabels = allXGroups.map((name, i) => {
-    const x = xScale(name);
+      return (
+        <rect
+          key={i}
+          r={4}
+          x={x}
+          y={y}
+          width={xBandwidth}
+          height={yBandwidth}
+          opacity={0.7}
+          fill={d.coef ? colorScale(d.coef) : "gray"}
+          rx={5}
+          stroke={"white"}
+          onMouseEnter={() => {
+            setHoveredCell({
+              xLabel: d.x,
+              yLabel: d.y,
+              xPos: x + xBandwidth + MARGIN.left,
+              yPos: y + xBandwidth / 2 + MARGIN.top,
+              value: Math.round(d.coef * 100) / 100,
+            });
+          }}
+          onMouseLeave={() => setHoveredCell(null)}
+          cursor="pointer"
+        />
+      );
+    });
+  }, [data, xScale, yScale, domainIndex, setHoveredCell]);
 
-    if (!x) {
-      return null;
-    }
-    return (
-      <text
-        key={i}
-        x={x + xScale.bandwidth() / 2}
-        y={boundsHeight + 10}
-        textAnchor="middle"
-        dominantBaseline="middle"
-        fontSize={10}
-      >
-        {i}
-      </text>
-    );
-  });
+  const xLabels = useMemo(() => {
+    const halfBandwidth = xScale.bandwidth() / 2;
+    return allXGroups.map((name, i) => {
+      const x = xScale(name);
 
-  const yLabels = allYGroups.map((name, i) => {
-    const y = yScale(name);
+      if (!x) {
+        return null;
+      }
+      return (
+        <text
+          key={i}
+          x={x + halfBandwidth}
+          y={boundsHeight + 10}
+          textAnchor="middle"
+          dominantBaseline="middle"
+          fontSize={10}
+        >
+          {i}
+        </text>
+      );
+    });
+  }, [allXGroups, xScale, boundsHeight]);
 
-    if (!y) {
-      return null;
-    }
-    return (
-      <text
-        key={i}
-        x={-15}
-        y={y + yScale.bandwidth() / 2}
-        textAnchor="middle"
-        dominantBaseline="middle"
-        fontSize={10}
-      >
-        {i}
-      </text>
-    );
-  });
+  const yLabels = useMemo(() => {
+    const halfBandwidth = yScale.bandwidth() / 2;
+    return allYGroups.map((name, i) => {
+      const y = yScale(name);
+
+      if (!y) {
+        return null;
+      }
+      return (
+        <text
+          key={i}
+          x={-15}
+          y={y + halfBandwidth}
+          textAnchor="middle"
+          dominantBaseline="middle"
+          fontSize={10}
+        >
+          {i}
+        </text>
+      );
+    });
+  }, [allYGroups, yScale]);
 
   return (
     <svg width={width} height={height}>
       <g
         width={boundsWidth}
         height={boundsHeight}
-        transform={`translate(${[margin.left, margin.top].join(",")})`}
+        transform={`translate(${[MARGIN.left, MARGIN.top].join(",")})`}
       >
         {allShapes}
         {xLabels}
@@ -136,4 +154,5 @@ const colorScale = scaleLinear<string>()
       </g>
     </svg>
   );
-};
+});
+Renderer.displayName = "CorrelationMatrixRenderer";

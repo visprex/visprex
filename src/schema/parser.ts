@@ -1,55 +1,147 @@
 import { DataType, Schema, CategoricalSchema, NumberSchema, DateTimeSchema, Value } from './schema';
 import dayjs from 'dayjs';
-import { mean, countBy } from 'lodash-es';
 
-function isDatetime(values: Value[]): boolean {
-  return values.every((v) => dayjs(v).isValid());
+const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function parseDateTimeToUnixMs(v: Value): number {
+  if (typeof v === 'string') {
+    const m = ISO_DATE_ONLY_RE.exec(v);
+    if (m) {
+      const year = Number(m[1]);
+      const month = Number(m[2]) - 1;
+      const day = Number(m[3]);
+      const d = new Date(year, month, day);
+      if (d.getFullYear() === year && d.getMonth() === month && d.getDate() === day) {
+        return Math.floor(d.getTime() / 1000) * 1000;
+      }
+    }
+  }
+  const parsed = dayjs(v);
+  return parsed.isValid() ? parsed.unix() * 1000 : NaN;
 }
 
-function isNumerical(values: Value[]): boolean {
-  return !isNaN(mean(values as number[]));
+function analyzeNumerical(column: Value[]): { min: number; max: number; mean: number } | null {
+  const len = column.length;
+  if (len === 0) return null;
+
+  let min = Infinity;
+  let max = -Infinity;
+  let sum = 0;
+  let count = 0;
+
+  for (let i = 0; i < len; i++) {
+    const v = column[i];
+    if (v === null || v === undefined) {
+      continue;
+    }
+    if (typeof v !== 'number' || Number.isNaN(v)) {
+      return null;
+    }
+    if (v < min) min = v;
+    if (v > max) max = v;
+    sum += v;
+    count++;
+  }
+
+  if (count === 0) return null;
+  return { min, max, mean: sum / count };
+}
+
+function analyzeDateTime(
+  column: Value[],
+  nowMs: number
+): { minUnix: number; maxUnix: number; frequencies: Record<string, number> } | null {
+  const len = column.length;
+  const parsedCache = new Map<Value, number>();
+  const frequencies: Record<string, number> = Object.create(null);
+  let minUnix = Infinity;
+  let maxUnix = -Infinity;
+
+  for (let i = 0; i < len; i++) {
+    const v = column[i];
+    let unixMs = parsedCache.get(v);
+    if (unixMs === undefined) {
+      unixMs = parseDateTimeToUnixMs(v);
+      if (Number.isNaN(unixMs)) {
+        return null;
+      }
+      parsedCache.set(v, unixMs);
+    }
+
+    if (unixMs > 0 && unixMs < minUnix) {
+      minUnix = unixMs;
+    }
+    if (unixMs < nowMs && unixMs > maxUnix) {
+      maxUnix = unixMs;
+    }
+
+    const freqKey = v === null || v === undefined || v === '' ? 'N/A' : String(v);
+    frequencies[freqKey] = (frequencies[freqKey] || 0) + 1;
+  }
+
+  return { minUnix, maxUnix, frequencies: { ...frequencies } };
+}
+
+function countCategoricalFrequencies(column: Value[]): Record<string, number> {
+  const frequencies: Record<string, number> = Object.create(null);
+  const len = column.length;
+  for (let i = 0; i < len; i++) {
+    const v = column[i];
+    const freqKey = v === null || v === undefined ? 'N/A' : String(v);
+    frequencies[freqKey] = (frequencies[freqKey] || 0) + 1;
+  }
+  return { ...frequencies };
 }
 
 export function inferSchema(keys: string[], matrix: Value[][]): Schema[] {
+  if (keys.length === 0 || matrix.length === 0) {
+    return [];
+  }
+
+  const rows = matrix[0].length;
+  const nowMs = Math.floor(Date.now() / 1000) * 1000;
+
   return keys.map((key: string, index: number) => {
-    if (isNumerical(matrix[index])) {
-      const values = matrix[index].filter((v) => v !== null && v !== undefined) as number[];
+    const column = matrix[index];
+
+    const numericStats = analyzeNumerical(column);
+    if (numericStats !== null) {
       return {
         type: DataType.Number,
-        rows: matrix[0].length,
+        rows,
         index,
         key,
         range: {
-          min: Math.min(...values),
-          max: Math.max(...values),
+          min: numericStats.min,
+          max: numericStats.max,
         },
-        mean: mean(values)
+        mean: numericStats.mean,
       } as NumberSchema;
     }
 
-    if (isDatetime(matrix[index])) {
-      const values = matrix[index].map((v) => dayjs(v).unix() * 1000);
+    const dateStats = analyzeDateTime(column, nowMs);
+    if (dateStats !== null) {
       return {
         type: DataType.DateTime,
-        rows: matrix[0].length,
+        rows,
         index,
         key,
         range: {
-          minUnix: Math.min(...values.filter((v) => v > 0)),
-          maxUnix: Math.max(...values.filter((v) => v < dayjs().unix() * 1000)),
-          minDateTime: dayjs(Math.min(...values.filter((v) => v > 0))).format("YYYY-MM-DD HH:mm:ss"),
-          maxDateTime: dayjs(Math.max(...values.filter((v) => v < dayjs().unix() * 1000))).format("YYYY-MM-DD HH:mm:ss"),
+          minUnix: dateStats.minUnix,
+          maxUnix: dateStats.maxUnix,
+          minDateTime: dayjs(dateStats.minUnix).format("YYYY-MM-DD HH:mm:ss"),
+          maxDateTime: dayjs(dateStats.maxUnix).format("YYYY-MM-DD HH:mm:ss"),
         },
-        frequencies: countBy(matrix[index].map((v) => (v === null || v === undefined || v === "") ? "N/A" : v))
+        frequencies: dateStats.frequencies,
       } as DateTimeSchema;
     }
 
     return {
       type: DataType.Categorical,
-      rows: matrix[0].length,
+      rows,
       index,
       key,
-      frequencies: countBy(matrix[index].map((v) => (v === null || v === undefined) ? "N/A" : v))
+      frequencies: countCategoricalFrequencies(column),
     } as CategoricalSchema;
   });
 }

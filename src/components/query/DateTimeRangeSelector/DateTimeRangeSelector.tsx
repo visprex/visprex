@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useRef } from "react";
+import React, { memo, useCallback, useEffect, useState, useRef } from "react";
 import "./DateTimeRangeSelector.css";
 
 interface DateTimeRangeSelectorProps {
@@ -9,14 +9,14 @@ interface DateTimeRangeSelectorProps {
   onChange: React.Dispatch<React.SetStateAction<Date[]>>;
 }
 
-export const DateTimeRangeSelector: React.FC<DateTimeRangeSelectorProps> = ({ domain, onChange }) => {
+export const DateTimeRangeSelector: React.FC<DateTimeRangeSelectorProps> = memo(({ domain, onChange }) => {
   const [minVal, setMinVal] = useState<number>(domain.min);
   const [maxVal, setMaxVal] = useState<number>(domain.max);
   const range = useRef<HTMLDivElement>(null);
 
   const getPercent = useCallback(
     (value: number) => Math.round(((value - domain.min) / (domain.max - domain.min)) * 100),
-    [domain]
+    [domain.min, domain.max]
   );
 
   useEffect(() => {
@@ -67,4 +67,5 @@ export const DateTimeRangeSelector: React.FC<DateTimeRangeSelectorProps> = ({ do
       </div>
     </div>
   );
-};
+});
+DateTimeRangeSelector.displayName = "DateTimeRangeSelector";

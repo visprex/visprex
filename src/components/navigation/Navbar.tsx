@@ -12,7 +12,6 @@ const NavBar: React.FC<NavBarProps> = () => {
                 src="/logo.webp"
                 className="mr-3 max-h-full"
                 alt="Visprex Logo"
-                loading='lazy'
               />
             </a>
         </div>

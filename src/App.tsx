@@ -1,75 +1,100 @@
-import { useState, useEffect, useRef } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Papa from 'papaparse';
 import { DataType, Schema, Value, inferSchema } from '@/schema';
 import { Dataloader, DataCard } from './components/data';
 import { NavBar } from './components/navigation';
-import { NoDatasetSelected, NoDateTimeDetected, NoNumericalColumnsForLineplot, NotEnoughNumericalColumns} from './components/errors';
-import { Histogram, Scatterplot, CorrelationMatrix, Lineplot, Modelling } from './components/graph';
-import { classNames, transpose } from './utils';
-import { ChartBarIcon, VariableIcon, CircleStackIcon, CubeTransparentIcon, CalculatorIcon, DocumentTextIcon, ArrowTrendingUpIcon } from '@heroicons/react/24/outline'
+import { NoDatasetSelected, NoDateTimeDetected, NoNumericalColumnsForLineplot, NotEnoughNumericalColumns } from './components/errors';
+import { classNames, rowsToColumns } from './utils';
+import { ChartBarIcon, VariableIcon, CircleStackIcon, CubeTransparentIcon, CalculatorIcon, DocumentTextIcon, ArrowTrendingUpIcon } from '@heroicons/react/24/outline';
+
+const Histogram = lazy(() =>
+  import('./components/graph/Histogram/Histogram').then((m) => ({ default: m.Histogram }))
+);
+const Scatterplot = lazy(() =>
+  import('./components/graph/Scatterplot/Scatterplot').then((m) => ({ default: m.Scatterplot }))
+);
+const Lineplot = lazy(() =>
+  import('./components/graph/Lineplot/Lineplot').then((m) => ({ default: m.Lineplot }))
+);
+const CorrelationMatrix = lazy(() =>
+  import('./components/graph/CorrelationMatrix/CorrelationMatrix').then((m) => ({ default: m.CorrelationMatrix }))
+);
+const Modelling = lazy(() =>
+  import('./components/graph/Modelling/Modelling').then((m) => ({ default: m.Modelling }))
+);
+
+const TABS = [
+  {
+    name: "Datasets",
+    href: "#datasets",
+    icon: CircleStackIcon,
+  },
+  {
+    name: "Histogram",
+    href: "#histogram",
+    icon: ChartBarIcon,
+  },
+  {
+    name: "Scatter Plot",
+    href: "#scatterplot",
+    icon: CubeTransparentIcon,
+  },
+  {
+    name: "Line Plot",
+    href: "#lineplot",
+    icon: ArrowTrendingUpIcon,
+  },
+  {
+    name: "Correlation Matrix",
+    href: "#correlationmatrix",
+    icon: CalculatorIcon,
+  },
+  {
+    name: "Modelling",
+    href: "#modelling",
+    icon: VariableIcon,
+  },
+  {
+    name: "Documentation",
+    href: "https://docs.visprex.com",
+    icon: DocumentTextIcon,
+  }
+];
 
 export default function App() {
-  const elementRef = useRef<HTMLDivElement | null>(null)
+  const elementRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
 
-  const tabs = [
-    {
-      name: "Datasets",
-      href: "#datasets",
-      icon: CircleStackIcon,
-    },
-    {
-      name: "Histogram",
-      href: "#histogram",
-      icon: ChartBarIcon,
-    },
-    {
-      name: "Scatter Plot",
-      href: "#scatterplot",
-      icon: CubeTransparentIcon,
-    },
-    {
-      name: "Line Plot",
-      href: "#lineplot",
-      icon: ArrowTrendingUpIcon,
-    },
-    {
-      name: "Correlation Matrix",
-      href: "#correlationmatrix",
-      icon: CalculatorIcon,
-    },
-    {
-      name: "Modelling",
-      href: "#modelling",
-      icon: VariableIcon,
-    },
-    {
-      name: "Documentation",
-      href: "https://docs.visprex.com",
-      icon: DocumentTextIcon,
-    }
-  ];
-
   const [currentTab, setCurrentTab] = useState("Datasets");
-  const [matrix, setMatrix] = useState<Value[][]>([])
-  const [keys, setKeys] = useState<string[]>([])
-  const [schema, setSchema] = useState<Schema[]>([])
+  const [matrix, setMatrix] = useState<Value[][]>([]);
+  const [keys, setKeys] = useState<string[]>([]);
+  const [schema, setSchema] = useState<Schema[]>([]);
 
-  const handleDataParsed = (parsed: Papa.ParseResult<Value[]>) => {
-    setKeys(Object.keys(parsed.data[0]))
-    setMatrix(transpose(parsed.data.map(Object.values)))
-  };
-
-  useEffect(() => {
-    if (keys.length > 0 && matrix.length > 0) {
-      setSchema(inferSchema(keys, matrix))
-    }
-  }, [keys, matrix])
+  const handleDataParsed = useCallback((parsed: Papa.ParseResult<Record<string, Value>>) => {
+    if (!parsed.data || parsed.data.length === 0) return;
+    const nextKeys = Object.keys(parsed.data[0]);
+    const nextMatrix = rowsToColumns(parsed.data, nextKeys);
+    const nextSchema = inferSchema(nextKeys, nextMatrix);
+    setKeys(nextKeys);
+    setMatrix(nextMatrix);
+    setSchema(nextSchema);
+  }, []);
 
   useEffect(() => {
     if (elementRef.current) {
       setWidth(elementRef.current.offsetWidth);
     }
   }, []);
+
+  const { numericalCount, dateTimeCount } = useMemo(() => {
+    let numCount = 0;
+    let dtCount = 0;
+    for (let i = 0; i < schema.length; i++) {
+      if (schema[i].type === DataType.Number) numCount++;
+      else if (schema[i].type === DataType.DateTime) dtCount++;
+    }
+    return { numericalCount: numCount, dateTimeCount: dtCount };
+  }, [schema]);
 
   const handleTabClick = (tabName: string) => {
     if (tabName === 'Documentation') return;
@@ -82,7 +107,7 @@ export default function App() {
       <div ref={elementRef} className="container mx-auto p-4">
         <div className="border-b border-gray-200">
           <nav className="flex flex-col space-y-4 sm:flex-row sm:space-x-8 sm:space-y-0" aria-label="Tabs">
-            {tabs.map((tab) => (
+            {TABS.map((tab) => (
               <a
                 key={tab.name}
                 href={tab.href}
@@ -117,26 +142,28 @@ export default function App() {
               {(schema.length > 0 && <DataCard schema={schema} />)}
             </>
           }
-          {currentTab === 'Histogram' && (schema.length > 0 ? <Histogram height={450} width={width} matrix={matrix} keys={keys} schema={schema}/> : <NoDatasetSelected/>)}
-          {currentTab === 'Scatter Plot' && 
-            (schema.length > 0 ?
-              schema.filter(s => s.type == DataType.Number).length > 1 ?
-                <Scatterplot height={450} width={width} matrix={matrix} keys={keys} schema={schema}/>
-                : <NotEnoughNumericalColumns/>
-            :
-              <NoDatasetSelected/>
-            )
-          }
-          {currentTab === 'Line Plot' && (schema.length > 0 ?
-            schema.filter(s => s.type == DataType.DateTime).length > 0 ?
-              schema.filter(s => s.type == DataType.Number).length > 0 ?
-                <Lineplot height={450} width={width} matrix={matrix} keys={keys} schema={schema}/>
-                : <NoNumericalColumnsForLineplot/>
-              : <NoDateTimeDetected/>:
-            <NoDatasetSelected/>)
-          }
-          {currentTab === 'Correlation Matrix' && (schema.length > 0 ? <CorrelationMatrix height={450} width={width} matrix={matrix} keys={keys} schema={schema}/> : <NoDatasetSelected/>)}
-          {currentTab === 'Modelling' && (schema.length > 0 ? <Modelling matrix={matrix} schema={schema} keys={keys}/> : <NoDatasetSelected/>)}
+          <Suspense fallback={<div className="mt-4 text-sm text-gray-500">Loading...</div>}>
+            {currentTab === 'Histogram' && (schema.length > 0 ? <Histogram height={450} width={width} matrix={matrix} keys={keys} schema={schema}/> : <NoDatasetSelected/>)}
+            {currentTab === 'Scatter Plot' && 
+              (schema.length > 0 ?
+                numericalCount > 1 ?
+                  <Scatterplot height={450} width={width} matrix={matrix} keys={keys} schema={schema}/>
+                  : <NotEnoughNumericalColumns/>
+              :
+                <NoDatasetSelected/>
+              )
+            }
+            {currentTab === 'Line Plot' && (schema.length > 0 ?
+              dateTimeCount > 0 ?
+                numericalCount > 0 ?
+                  <Lineplot height={450} width={width} matrix={matrix} keys={keys} schema={schema}/>
+                  : <NoNumericalColumnsForLineplot/>
+                : <NoDateTimeDetected/>:
+              <NoDatasetSelected/>)
+            }
+            {currentTab === 'Correlation Matrix' && (schema.length > 0 ? <CorrelationMatrix height={450} width={width} matrix={matrix} keys={keys} schema={schema}/> : <NoDatasetSelected/>)}
+            {currentTab === 'Modelling' && (schema.length > 0 ? <Modelling matrix={matrix} schema={schema} keys={keys}/> : <NoDatasetSelected/>)}
+          </Suspense>
         </div>
     </div>
   </div>
