@@ -1,7 +1,7 @@
 import React from 'react';
 import { Filter, CategoricalFilter, NumberFilter, DateTimeFilter } from "@/utils/filters";
 import { DataType } from "@/schema";
-import { MinusCircleIcon } from '@heroicons/react/24/outline';
+import { MinusCircleIcon } from '@/components/icons';
 
 interface FilterRemoverProps {
   filters: Filter[];

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { scaleLinear } from "d3-scale";
+import { createLinearScale } from "@/utils/scales";
 import { Schema, NumberSchema, DataType, Value } from "@/schema";
 import { Filter, filterMatrix } from "@/utils/filters";
 import { computeTransformedDomain, transformOps, TransformType, validateTransform } from "@/utils/transform";
@@ -134,16 +134,18 @@ export const Scatterplot = ({
 
   const xScale = useMemo(() => {
     const xRange = (schema[xAxisIdx] as NumberSchema).range;
-    return scaleLinear()
-      .domain(computeTransformedDomain(xRange.min, xRange.max, xTransform))
-      .range([0, boundsWidth]);
+    return createLinearScale(
+      computeTransformedDomain(xRange.min, xRange.max, xTransform),
+      [0, boundsWidth]
+    );
   }, [schema, xAxisIdx, xTransform, boundsWidth]);
 
   const yScale = useMemo(() => {
     const yRange = (schema[yAxisIdx] as NumberSchema).range;
-    return scaleLinear()
-      .domain(computeTransformedDomain(yRange.min, yRange.max, yTransform))
-      .range([boundsHeight, 0]);
+    return createLinearScale(
+      computeTransformedDomain(yRange.min, yRange.max, yTransform),
+      [boundsHeight, 0]
+    );
   }, [schema, yAxisIdx, yTransform, boundsHeight]);
 
   const rowCount = filteredMatrix.length > 0 ? filteredMatrix[xAxisIdx].length : 0;

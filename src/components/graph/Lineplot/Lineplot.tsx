@@ -1,11 +1,10 @@
-import { useMemo, useRef, useState, useEffect } from 'react';
-import { scaleTime, scaleLinear } from "d3-scale";
-import { select } from "d3-selection";
-import { axisBottom, axisLeft } from "d3-axis";
-import { bisector } from "d3-array";
-import { line } from "d3-shape";
-import { pointer } from "d3-selection";
-import { curveMonotoneX } from "d3-shape";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createLinearScale,
+  generateMonotoneXPath,
+  generateTimeTicks,
+} from "@/utils/scales";
+import { convertNumberNotation } from "@/utils/notation";
 import { Schema, NumberSchema, DateTimeSchema, DataType, Value } from "@/schema";
 import { Tooltip, InteractionData } from './Tooltip';
 import { DateTimeRangeSelector } from '@/components/query';
@@ -103,7 +102,9 @@ function decimateForPath(data: SeriesPoint[], maxBuckets: number): SeriesPoint[]
 }
 
 export const Lineplot = ({ width, height, matrix, schema, keys }: LineplotProps) => {
-  const lineRef = useRef<SVGSVGElement>(null);
+  const interactionRef = useRef<SVGRectElement | null>(null);
+  const lastHoveredPointRef = useRef<SeriesPoint | null>(null);
+
   const dateTimeSchema = useMemo(
     () => schema.filter((schemaItem) => schemaItem.type === DataType.DateTime) as DateTimeSchema[],
     [schema]
@@ -117,8 +118,8 @@ export const Lineplot = ({ width, height, matrix, schema, keys }: LineplotProps)
   const [xAxisIdx, setXAxisIdx] = useState(dateTimeSchema[0].index);
   const [yAxisIdx, setYAxisIdx] = useState(numberSchema[0].index);
 
-  const boundsWidth = width - MARGIN.left - MARGIN.right;
-  const boundsHeight = height - MARGIN.top - MARGIN.bottom;
+  const boundsWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
+  const boundsHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
 
   const xSchemaRange = (schema[xAxisIdx] as DateTimeSchema).range;
   const rangeDomain = useMemo(
@@ -154,153 +155,142 @@ export const Lineplot = ({ width, height, matrix, schema, keys }: LineplotProps)
     return points;
   }, [matrix, xAxisIdx, yAxisIdx]);
 
-  const hoverStateRef = useRef<{
-    data: SeriesPoint[];
-    xScale: ReturnType<typeof scaleTime<number, number>> | null;
-    yScale: ReturnType<typeof scaleLinear<number, number>> | null;
-    lastPoint: SeriesPoint | null;
-  }>({
-    data: [],
-    xScale: null,
-    yScale: null,
-    lastPoint: null,
-  });
-
-  // Build persistent SVG groups and interaction listeners once per chart resize
-  useEffect(() => {
-    if (!lineRef.current || boundsWidth <= 0 || boundsHeight <= 0) return;
-
-    const svg = select(lineRef.current);
-    svg.selectAll('*').remove();
-
-    const plot = svg
-      .append('g')
-      .attr('class', 'plot-root')
-      .attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
-
-    plot
-      .append('g')
-      .attr('class', 'x-axis')
-      .attr('transform', `translate(0, ${boundsHeight})`);
-
-    plot.append('g').attr('class', 'y-axis');
-
-    plot
-      .append('path')
-      .attr('class', 'series-line')
-      .attr('fill', 'none')
-      .attr('stroke', '#3F51B5')
-      .attr('stroke-width', 2);
-
-    const interactionLayer = plot
-      .append('rect')
-      .attr('class', 'interaction-layer')
-      .attr('width', boundsWidth)
-      .attr('height', boundsHeight)
-      .attr('fill', 'none')
-      .attr('pointer-events', 'all');
-
-    const verticalLine = plot
-      .append('line')
-      .attr('class', 'vertical-guide')
-      .attr('stroke', 'grey')
-      .attr('stroke-dasharray', '4')
-      .attr('stroke-width', 2)
-      .attr('y1', 0)
-      .attr('y2', boundsHeight)
-      .style('display', 'none');
-
-    const bisect = bisector((d: SeriesPoint) => d.time).left;
-
-    interactionLayer
-      .on('mousemove', (event: MouseEvent) => {
-        const state = hoverStateRef.current;
-        const { data, xScale, yScale } = state;
-        if (data.length === 0 || !xScale || !yScale) return;
-
-        const [mouseX] = pointer(event, interactionLayer.node()!);
-        const x0Time = xScale.invert(mouseX).getTime();
-        const index = bisect(data, x0Time, 1);
-        const d0 = data[index - 1];
-        const d1 = data[index];
-        const closestPoint =
-          d0 && d1
-            ? x0Time - d0.time <= d1.time - x0Time
-              ? d0
-              : d1
-            : d0 || d1;
-
-        if (closestPoint && closestPoint !== state.lastPoint) {
-          state.lastPoint = closestPoint;
-          const xCoord = xScale(closestPoint.x);
-          setHovered({
-            xValue: closestPoint.x,
-            xPos: xCoord + MARGIN.left,
-            yValue: closestPoint.y,
-            yPos: yScale(closestPoint.y) + MARGIN.top,
-          });
-          verticalLine
-            .style('display', null)
-            .attr('x1', xCoord)
-            .attr('x2', xCoord);
-        }
-      })
-      .on('mouseout', () => {
-        hoverStateRef.current.lastPoint = null;
-        verticalLine.style('display', 'none');
-        setHovered(null);
-      });
-  }, [boundsWidth, boundsHeight]);
-
-  // Update axes and path in-place on data or domain changes (zero DOM teardown)
-  useEffect(() => {
-    if (!lineRef.current || boundsWidth <= 0 || boundsHeight <= 0) return;
-
+  const { visibleData, xScale, yScale, pathD, xTicks, yTicks } = useMemo(() => {
     const minTime = xDomain[0].getTime();
     const maxTime = xDomain[1].getTime();
     const startIdx = lowerBound(sortedData, minTime);
     const endIdx = upperBound(sortedData, maxTime);
-    const data = sortedData.slice(startIdx, endIdx);
+    const sliced = sortedData.slice(startIdx, endIdx);
 
-    const xScale = scaleTime()
-      .domain(xDomain)
-      .range([0, boundsWidth]);
+    const xs = createLinearScale([minTime, maxTime], [0, boundsWidth]);
 
     let yMin = Infinity;
     let yMax = -Infinity;
-    for (let i = 0; i < data.length; i++) {
-      const y = data[i].y;
+    for (let i = 0; i < sliced.length; i++) {
+      const y = sliced[i].y;
       if (y < yMin) yMin = y;
       if (y > yMax) yMax = y;
     }
-    const yDomain: [number, number] = data.length > 0 ? [yMin, yMax] : [0, 1];
+    const yDomain: [number, number] = sliced.length > 0 ? [yMin, yMax] : [0, 1];
+    const ys = createLinearScale(yDomain, [boundsHeight, 0]);
 
-    const yScale = scaleLinear()
-      .domain(yDomain)
-      .range([boundsHeight, 0]);
+    const decimated = decimateForPath(sliced, Math.max(1000, Math.ceil(boundsWidth)));
+    const projected = decimated.map((pt) => ({ x: xs(pt.time), y: ys(pt.y) }));
+    const d = generateMonotoneXPath(projected);
 
-    hoverStateRef.current.data = data;
-    hoverStateRef.current.xScale = xScale;
-    hoverStateRef.current.yScale = yScale;
-    hoverStateRef.current.lastPoint = null;
+    const xTickCount = Math.max(2, Math.floor(boundsWidth / 110));
+    const xt = generateTimeTicks(minTime, maxTime, xTickCount).map((t) => ({
+      time: t.time,
+      label: t.label,
+      offset: xs(t.time),
+    }));
 
-    const svg = select(lineRef.current);
-    svg.select<SVGGElement>('.x-axis').call(axisBottom(xScale));
-    svg.select<SVGGElement>('.y-axis').call(axisLeft(yScale));
+    const yTickCount = Math.max(2, Math.floor(boundsHeight / 40));
+    const yt = ys.ticks(yTickCount).map((v) => ({
+      value: v,
+      offset: ys(v),
+    }));
 
-    const pathData = decimateForPath(data, Math.max(1000, Math.ceil(boundsWidth)));
-    const lineGenerator = line<SeriesPoint>()
-      .x(d => xScale(d.x))
-      .y(d => yScale(d.y))
-      .curve(curveMonotoneX);
-
-    svg.select<SVGPathElement>('.series-line').attr('d', lineGenerator(pathData) ?? '');
+    return {
+      visibleData: sliced,
+      xScale: xs,
+      yScale: ys,
+      pathD: d,
+      xTicks: xt,
+      yTicks: yt,
+    };
   }, [sortedData, xDomain, boundsWidth, boundsHeight]);
-    
+
+  const handleMouseMove = useCallback((event: React.MouseEvent<SVGRectElement>) => {
+    if (visibleData.length === 0 || !interactionRef.current) return;
+    const rect = interactionRef.current.getBoundingClientRect();
+    const mouseX = event.clientX - rect.left;
+    const x0Time = xScale.invert(mouseX);
+    const index = Math.max(1, lowerBound(visibleData, x0Time));
+    const d0 = visibleData[index - 1];
+    const d1 = visibleData[index];
+    const closestPoint =
+      d0 && d1
+        ? x0Time - d0.time <= d1.time - x0Time
+          ? d0
+          : d1
+        : d0 || d1;
+
+    if (closestPoint && closestPoint !== lastHoveredPointRef.current) {
+      lastHoveredPointRef.current = closestPoint;
+      const xCoord = xScale(closestPoint.time);
+      setHovered({
+        xValue: closestPoint.x,
+        xPos: xCoord + MARGIN.left,
+        yValue: closestPoint.y,
+        yPos: yScale(closestPoint.y) + MARGIN.top,
+      });
+    }
+  }, [visibleData, xScale, yScale]);
+
+  const handleMouseLeave = useCallback(() => {
+    if (lastHoveredPointRef.current !== null) {
+      lastHoveredPointRef.current = null;
+      setHovered(null);
+    }
+  }, []);
+
   return (
     <div id='Lineplot' className='mx-auto'>
       <div className="relative my-5">
-        <svg ref={lineRef} width={width} height={height} />
+        <svg width={width} height={height}>
+          <g transform={`translate(${MARGIN.left},${MARGIN.top})`}>
+            {/* X-axis */}
+            <g transform={`translate(0,${boundsHeight})`} fontSize="10px" fill="currentColor">
+              <line x1={0} x2={boundsWidth} y1={0} y2={0} stroke="currentColor" />
+              {xTicks.map((tick) => (
+                <g key={tick.time} transform={`translate(${tick.offset},0)`}>
+                  <line y2={6} stroke="currentColor" />
+                  <text y={9} dy=".71em" textAnchor="middle">
+                    {tick.label}
+                  </text>
+                </g>
+              ))}
+            </g>
+            {/* Y-axis */}
+            <g fontSize="10px" fill="currentColor">
+              <line x1={0} x2={0} y1={0} y2={boundsHeight} stroke="currentColor" />
+              {yTicks.map((tick) => (
+                <g key={tick.value} transform={`translate(0,${tick.offset})`}>
+                  <line x2={-6} stroke="currentColor" />
+                  <text x={-9} dy=".32em" textAnchor="end">
+                    {convertNumberNotation(Number(tick.value.toPrecision(6)))}
+                  </text>
+                </g>
+              ))}
+            </g>
+            {/* Series line */}
+            <path fill="none" stroke="#3F51B5" strokeWidth={2} d={pathD} />
+            {/* Vertical hover guide */}
+            {hovered && (
+              <line
+                stroke="grey"
+                strokeDasharray="4"
+                strokeWidth={2}
+                y1={0}
+                y2={boundsHeight}
+                x1={hovered.xPos - MARGIN.left}
+                x2={hovered.xPos - MARGIN.left}
+                pointerEvents="none"
+              />
+            )}
+            {/* Interaction hit layer */}
+            <rect
+              ref={interactionRef}
+              width={boundsWidth}
+              height={boundsHeight}
+              fill="none"
+              pointerEvents="all"
+              onMouseMove={handleMouseMove}
+              onMouseLeave={handleMouseLeave}
+            />
+          </g>
+        </svg>
         {hovered && (
           <Tooltip
             interactionData={hovered}

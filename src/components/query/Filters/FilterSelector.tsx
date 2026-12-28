@@ -1,7 +1,7 @@
 import React, { memo, useMemo, useState, useEffect } from 'react';
 import { Schema, CategoricalSchema, DataType, Value } from "@/schema";
 import { Filter, Operator, CategoricalFilter, NumberFilter, DateTimeFilter } from "@/utils/filters";
-import { PlusCircleIcon } from '@heroicons/react/24/outline';
+import { PlusCircleIcon } from '@/components/icons';
 
 const MAX_SELECT_OPTIONS = 200;
 

@@ -1,9 +1,9 @@
 import { memo, useMemo } from "react";
-import { ScaleLinear } from "d3-scale";
+import { LinearScale } from "@/utils/scales";
 import { convertNumberNotation } from "@/utils/notation";
 
 type AxisBottomProps = {
-  xScale: ScaleLinear<number, number>;
+  xScale: LinearScale;
   pixelsPerTick: number;
   height: number;
 };

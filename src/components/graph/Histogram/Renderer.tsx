@@ -1,8 +1,11 @@
-import { memo, useEffect, useMemo, useRef } from "react";
-import { scaleBand, scaleLinear } from "d3-scale";
-import { bin, type Bin } from "d3-array";
-import { select } from "d3-selection";
-import { axisBottom, axisLeft } from "d3-axis";
+import { memo, useMemo } from "react";
+import {
+  computeHistogramBins,
+  createBandScale,
+  createLinearScale,
+  type HistogramBin,
+} from "@/utils/scales";
+import { convertNumberNotation } from "@/utils/notation";
 
 import { Rectangle } from "./Rectangle";
 import { DataType } from "@/schema";
@@ -21,9 +24,8 @@ type RendererProps = {
 };
 
 export const Renderer = memo(({ width, height, domain, data, dataType }: RendererProps) => {
-  const histRef = useRef(null);
-  const boundsWidth = width - MARGIN.right - MARGIN.left;
-  const boundsHeight = height - MARGIN.top - MARGIN.bottom;
+  const boundsWidth = Math.max(0, width - MARGIN.right - MARGIN.left);
+  const boundsHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
   const isDiscrete = dataType === DataType.Categorical || dataType === DataType.DateTime;
 
   const discreteKeys = useMemo(
@@ -34,19 +36,17 @@ export const Renderer = memo(({ width, height, domain, data, dataType }: Rendere
 
   const xLabelScale = useMemo(() => {
     if (!isDiscrete || tooManyUniqueValues) {
-      return scaleBand();
+      return createBandScale([], [0, boundsWidth], 0.2);
     }
-    return scaleBand()
-      .range([0, boundsWidth])
-      .domain(discreteKeys)
-      .padding(0.2);
+    return createBandScale(discreteKeys, [0, boundsWidth], 0.2);
   }, [isDiscrete, tooManyUniqueValues, discreteKeys, boundsWidth]);
 
-  const xScale = useMemo(() => {
-    return scaleLinear().domain(domain).range([10, boundsWidth]);
-  }, [domain, boundsWidth]);
+  const xScale = useMemo(
+    () => createLinearScale(domain, [10, boundsWidth]),
+    [domain, boundsWidth]
+  );
 
-  const buckets = useMemo(() => {
+  const buckets: HistogramBin[] = useMemo(() => {
     if (tooManyUniqueValues) {
       return [];
     }
@@ -56,12 +56,9 @@ export const Renderer = memo(({ width, height, domain, data, dataType }: Rendere
         x0: index,
         x1: index + 1,
         length: record[key],
-      } as Bin<number, number>));
+      }));
     }
-    return bin()
-      .value((d) => d)
-      .domain(domain)
-      .thresholds(xScale.ticks(BUCKET_NUMBER))(data as number[]);
+    return computeHistogramBins(data as number[], domain, xScale.ticks(BUCKET_NUMBER));
   }, [tooManyUniqueValues, isDiscrete, data, discreteKeys, xScale, domain]);
 
   const yScale = useMemo(() => {
@@ -70,33 +67,37 @@ export const Renderer = memo(({ width, height, domain, data, dataType }: Rendere
       const len = buckets[i]?.length ?? 0;
       if (len > max) max = len;
     }
-    return scaleLinear().range([boundsHeight, 0]).domain([0, max]).nice();
+    return createLinearScale([0, max], [boundsHeight, 0]).nice();
   }, [buckets, boundsHeight]);
 
-  useEffect(() => {
-    if (tooManyUniqueValues || !histRef.current) return;
-    const svg = select(histRef.current);
-    svg.selectAll("*").remove();
-
-    const xAxisGenerator = isDiscrete ? axisBottom(xLabelScale) : axisBottom(xScale);
-    svg
-      .append("g")
-      .attr("transform", "translate(0," + boundsHeight + ")")
-      .call(xAxisGenerator);
-    if (isDiscrete && discreteKeys.length > 10) {
-      svg
-        .selectAll("text")
-        .style("text-anchor", "end")
-        .attr("dx", "-.8em")
-        .attr("dy", ".15em")
-        .attr("transform", "rotate(-20)")
-        .attr("font-size", "9px");
+  const xTicks = useMemo(() => {
+    if (tooManyUniqueValues) return [];
+    if (isDiscrete) {
+      const halfBw = xLabelScale.bandwidth() / 2;
+      return discreteKeys.map((label) => ({
+        key: label,
+        label,
+        offset: (xLabelScale(label) ?? 0) + halfBw,
+      }));
     }
-    const yAxisGenerator = axisLeft(yScale);
-    svg
-      .append("g")
-      .call(yAxisGenerator);
-  }, [tooManyUniqueValues, isDiscrete, discreteKeys.length, xScale, yScale, xLabelScale, boundsHeight]);
+    const tickCount = Math.max(2, Math.floor(boundsWidth / 80));
+    return xScale.ticks(tickCount).map((v) => ({
+      key: String(v),
+      label: convertNumberNotation(Number(v.toPrecision(6))),
+      offset: xScale(v),
+    }));
+  }, [tooManyUniqueValues, isDiscrete, discreteKeys, xLabelScale, xScale, boundsWidth]);
+
+  const yTicks = useMemo(() => {
+    if (tooManyUniqueValues) return [];
+    const tickCount = Math.max(2, Math.floor(boundsHeight / 40));
+    return yScale.ticks(tickCount).map((v) => ({
+      value: v,
+      offset: yScale(v),
+    }));
+  }, [tooManyUniqueValues, yScale, boundsHeight]);
+
+  const rotateDiscreteLabels = isDiscrete && discreteKeys.length > 10;
 
   const rectangles = useMemo(() => {
     if (tooManyUniqueValues) {
@@ -104,9 +105,6 @@ export const Renderer = memo(({ width, height, domain, data, dataType }: Rendere
     }
     return buckets.map((bucket, i) => {
       const { x0, x1 } = bucket;
-      if (x0 === undefined || x1 === undefined) {
-        return null;
-      }
       return (
         <Rectangle
           key={i}
@@ -122,11 +120,7 @@ export const Renderer = memo(({ width, height, domain, data, dataType }: Rendere
   return (
     tooManyUniqueValues ?
       <svg width={width} height={height}>
-        <g
-          width={boundsWidth}
-          height={boundsHeight}
-          transform={`translate(${[MARGIN.left, MARGIN.top].join(",")})`}
-        >
+        <g transform={`translate(${MARGIN.left},${MARGIN.top})`}>
           <text
             x={boundsWidth / 2}
             y={boundsHeight / 2}
@@ -141,19 +135,40 @@ export const Renderer = memo(({ width, height, domain, data, dataType }: Rendere
       </svg>
     :
       <svg width={width} height={height}>
-        <g
-          width={boundsWidth}
-          height={boundsHeight}
-          transform={`translate(${[MARGIN.left, MARGIN.top].join(",")})`}
-        >
+        <g transform={`translate(${MARGIN.left},${MARGIN.top})`}>
           {rectangles}
+          {/* X-axis */}
+          <g transform={`translate(0,${boundsHeight})`} fontSize="10px" fill="currentColor">
+            <line x1={isDiscrete ? 0 : 10} x2={boundsWidth} y1={0} y2={0} stroke="currentColor" />
+            {xTicks.map((tick) => (
+              <g key={tick.key} transform={`translate(${tick.offset},0)`}>
+                <line y2={6} stroke="currentColor" />
+                <text
+                  y={9}
+                  dy={rotateDiscreteLabels ? ".15em" : ".71em"}
+                  dx={rotateDiscreteLabels ? "-.8em" : undefined}
+                  textAnchor={rotateDiscreteLabels ? "end" : "middle"}
+                  transform={rotateDiscreteLabels ? "rotate(-20)" : undefined}
+                  fontSize={rotateDiscreteLabels ? "9px" : "10px"}
+                >
+                  {tick.label}
+                </text>
+              </g>
+            ))}
+          </g>
+          {/* Y-axis */}
+          <g fontSize="10px" fill="currentColor">
+            <line x1={0} x2={0} y1={0} y2={boundsHeight} stroke="currentColor" />
+            {yTicks.map((tick) => (
+              <g key={tick.value} transform={`translate(0,${tick.offset})`}>
+                <line x2={-6} stroke="currentColor" />
+                <text x={-9} dy=".32em" textAnchor="end">
+                  {convertNumberNotation(Number(tick.value.toPrecision(6)))}
+                </text>
+              </g>
+            ))}
+          </g>
         </g>
-        <g
-          width={boundsWidth}
-          height={boundsHeight}
-          ref={histRef}
-          transform={`translate(${[MARGIN.left, MARGIN.top].join(",")})`}
-        />
       </svg>
   );
 });

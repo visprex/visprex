@@ -5,7 +5,7 @@ import { NavBar } from './components/navigation';
 import { NoDatasetSelected, NoDateTimeDetected, NoNumericalColumnsForLineplot, NotEnoughNumericalColumns } from './components/errors';
 import { classNames } from './utils';
 import { ColumnarDataset } from './utils/csv';
-import { ChartBarIcon, VariableIcon, CircleStackIcon, CubeTransparentIcon, CalculatorIcon, DocumentTextIcon, ArrowTrendingUpIcon } from '@heroicons/react/24/outline';
+import { ChartBarIcon, VariableIcon, CircleStackIcon, CubeTransparentIcon, CalculatorIcon, DocumentTextIcon, ArrowTrendingUpIcon } from './components/icons';
 
 const Histogram = lazy(() =>
   import('./components/graph/Histogram/Histogram').then((m) => ({ default: m.Histogram }))
