@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+dist
+dist-ssr
+bundle-report.html
+playground
+*.local
+*.log
+README.md
+LICENSE
+**/*.test.ts
+**/*.test.tsx
