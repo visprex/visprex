@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DataType, Schema, Value, inferSchema } from '@/schema';
+import { DataType, MAX_CATEGORICAL_LEVELS, Schema, Value, getCategoricalEligibility, inferSchema } from '@/schema';
 import { Dataloader, DataCard } from './components/data';
 import { NavBar } from './components/navigation';
 import { NoDatasetSelected, NoDateTimeDetected, NoNumericalColumnsForLineplot, NotEnoughNumericalColumns } from './components/errors';
@@ -92,14 +92,30 @@ export default function App() {
     return () => window.removeEventListener('resize', updateWidth);
   }, []);
 
-  const { numericalCount, dateTimeCount } = useMemo(() => {
+  const { numericalCount, dateTimeCount, canModel } = useMemo(() => {
     let numCount = 0;
     let dtCount = 0;
+    let targetCount = 0;
+    let modelableCount = 0;
     for (let i = 0; i < schema.length; i++) {
-      if (schema[i].type === DataType.Number) numCount++;
-      else if (schema[i].type === DataType.DateTime) dtCount++;
+      const col = schema[i];
+      if (col.type === DataType.Number) {
+        numCount++;
+        targetCount++;
+        modelableCount++;
+      } else if (col.type === DataType.DateTime) {
+        dtCount++;
+      } else if (col.type === DataType.Categorical) {
+        const elig = getCategoricalEligibility(col, MAX_CATEGORICAL_LEVELS);
+        if (elig.eligible) modelableCount++;
+        if (elig.isBinary) targetCount++;
+      }
     }
-    return { numericalCount: numCount, dateTimeCount: dtCount };
+    return {
+      numericalCount: numCount,
+      dateTimeCount: dtCount,
+      canModel: targetCount >= 1 && modelableCount >= 2,
+    };
   }, [schema]);
 
   const handleTabClick = (tabName: string) => {
@@ -169,9 +185,13 @@ export default function App() {
             }
             {currentTab === 'Correlation Matrix' && (schema.length > 0 ? <CorrelationMatrix height={450} width={width} matrix={matrix} keys={keys} schema={schema}/> : <NoDatasetSelected/>)}
             {currentTab === 'Modelling' && (schema.length > 0 ?
-              numericalCount > 1 ?
+              canModel ?
                 <Modelling matrix={matrix} schema={schema} keys={keys}/>
-                : <NotEnoughNumericalColumns/>
+                : (
+                  <div className="mt-4 text-gray-600">
+                    Not enough eligible columns found for modelling. Load a CSV file with <b>at least 1</b> numerical or binary categorical target and <b>at least 2</b> numerical or categorical columns (2–{MAX_CATEGORICAL_LEVELS} unique levels) in the <b>Datasets</b> tab.
+                  </div>
+                )
               : <NoDatasetSelected/>)}
           </Suspense>
         </div>
