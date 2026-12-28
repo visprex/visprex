@@ -57,7 +57,7 @@ export const Renderer = memo(({
       const x = xScale(d.x);
       const y = yScale(d.y);
 
-      if (d.coef === null || !x || !y) {
+      if (d.coef === null || x === undefined || y === undefined) {
         return null;
       }
 
@@ -70,13 +70,12 @@ export const Renderer = memo(({
       return (
         <rect
           key={i}
-          r={4}
           x={x}
           y={y}
           width={xBandwidth}
           height={yBandwidth}
           opacity={0.7}
-          fill={d.coef ? colorScale(d.coef) : "gray"}
+          fill={Number.isFinite(d.coef) ? colorScale(d.coef) : "gray"}
           rx={5}
           stroke={"white"}
           onMouseEnter={() => {
@@ -84,7 +83,7 @@ export const Renderer = memo(({
               xLabel: d.x,
               yLabel: d.y,
               xPos: x + xBandwidth + MARGIN.left,
-              yPos: y + xBandwidth / 2 + MARGIN.top,
+              yPos: y + yBandwidth / 2 + MARGIN.top,
               value: Math.round(d.coef * 100) / 100,
             });
           }}
@@ -100,7 +99,7 @@ export const Renderer = memo(({
     return allXGroups.map((name, i) => {
       const x = xScale(name);
 
-      if (!x) {
+      if (x === undefined) {
         return null;
       }
       return (
@@ -123,7 +122,7 @@ export const Renderer = memo(({
     return allYGroups.map((name, i) => {
       const y = yScale(name);
 
-      if (!y) {
+      if (y === undefined) {
         return null;
       }
       return (

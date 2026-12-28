@@ -110,4 +110,12 @@ describe("inferSchema", () => {
     expect(numSchema.range.max).toBe(n - 1);
     expect(numSchema.mean).toBeCloseTo((n - 1) / 2, 5);
   });
+
+  test("should handle columns containing only future dates without Invalid Date", () => {
+    const schema = inferSchema(["forecast_date"], [["2035-01-01", "2036-06-15"]]);
+    expect(schema[0].type).toBe(DataType.DateTime);
+    const dateSchema = schema[0] as DateTimeSchema;
+    expect(dateSchema.range.minDateTime).toBe("2035-01-01 00:00:00");
+    expect(dateSchema.range.maxDateTime).toBe("2036-06-15 00:00:00");
+  });
 });

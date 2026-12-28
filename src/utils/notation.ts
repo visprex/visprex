@@ -1,11 +1,12 @@
 export function convertNumberNotation(n: number): string {
-    if (n < 3000) {
+    const abs = Math.abs(n);
+    if (abs < 3000) {
         return n.toString();
-    } else if (n < 1000000) {
+    } else if (abs < 1000000) {
         return (n / 1000).toFixed(1) + "K";
-    } else if (n < 1000000000) {
+    } else if (abs < 1000000000) {
         return (n / 1000000).toFixed(1) + "M";
-    } else if (n < 1000000000000) {
+    } else if (abs < 1000000000000) {
         return (n / 1000000000).toFixed(1) + "B";
     } else {
         return (n / 1000000000000).toFixed(1) + "T";

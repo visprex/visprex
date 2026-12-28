@@ -44,9 +44,6 @@ export default [
       "@typescript-eslint/no-unused-vars": "warn",
       "@typescript-eslint/no-loss-of-precision": "off",
       "@typescript-eslint/explicit-module-boundary-types": "off",
-      // Disable rules that are new in typescript-eslint v8 but weren't enforced before
-      "@typescript-eslint/no-unused-expressions": "off",
-      "@typescript-eslint/no-empty-object-type": "off",
     },
   },
   prettierConfig,

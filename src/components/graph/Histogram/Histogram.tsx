@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Schema, NumberSchema, DataType, Value } from "@/schema";
-import { logETransform, logEPlus1Transform, log10Transform, log10Plus1Transform, TransformType, squaredTransform } from "@/utils/transform";
+import {
+  applyTransform,
+  computeTransformedDomain,
+  TransformType,
+  validateTransform,
+} from "@/utils/transform";
 import { Renderer } from "./Renderer";
 
 const BUTTONS_HEIGHT = 50;
@@ -45,83 +50,36 @@ export const Histogram = ({
     if (schemaItem.type === DataType.Number) {
       setCurrentDataType(DataType.Number);
       setSelectedNumberData(matrix[idx] as number[]);
-      setCurrentDomain([schemaItem.range.min-1, schemaItem.range.max+1]);
+      setCurrentDomain([schemaItem.range.min - 1, schemaItem.range.max + 1]);
     } else {
       setCurrentDataType(schemaItem.type);
       setSelectedStringData(schemaItem.frequencies);
-      setCurrentDomain([0,Object.keys(schemaItem.frequencies).length]);
+      setCurrentDomain([0, Object.keys(schemaItem.frequencies).length]);
     }
     setCurrentTransform(TransformType.None);
+    setErrorMessage("");
   }
 
   function handleTransform(key: TransformType) {
-    {
-      const currentData = matrix[currentIdx];
-      const schemaItem = schema[currentIdx];
+    const schemaItem = schema[currentIdx];
+    if (schemaItem.type !== DataType.Number) {
       setCurrentTransform(key);
-      if (schemaItem.type === DataType.Categorical) {
-        setErrorMessage("");
-        return;
-      }
-      if (schemaItem.type === DataType.DateTime) {
-        setErrorMessage("");
-        return;
-      }
-      switch (key) {
-        case TransformType.None:
-          setSelectedNumberData(currentData as number[]);
-          setCurrentDomain([schemaItem.range.min-1, schemaItem.range.max+1]);
-          setErrorMessage("");
-          break;
-        case TransformType.Squared:
-          setSelectedNumberData(squaredTransform(currentData as number[]));
-          setCurrentDomain([schemaItem.range.min ** 2, schemaItem.range.max ** 2]);
-          setErrorMessage("");
-          break;
-        case TransformType.Ln:
-          if (schemaItem.range.min <= 0) {
-            setErrorMessage("Error: All numbers must be positive for log transform.");
-            setCurrentTransform(TransformType.None);
-            return;
-          }
-          setSelectedNumberData(logETransform(currentData as number[]));
-          setCurrentDomain([Math.log(schemaItem.range.min), Math.log(schemaItem.range.max)]);
-          setErrorMessage("");
-          break;
-        case TransformType.LnPlus1:
-          if (schemaItem.range.min <= -1) {
-            setErrorMessage("Error: All numbers must be greater than -1 for ln(x+1) transform.");
-            setCurrentTransform(TransformType.None);
-            return;
-          }
-          setSelectedNumberData(logEPlus1Transform(currentData as number[]));
-          setCurrentDomain([Math.log(schemaItem.range.min+1), Math.log(schemaItem.range.max+1)]);
-          setErrorMessage("");
-          break;
-        case TransformType.Log10:
-          if (schemaItem.range.min <= 0) {
-            setErrorMessage("Error: All numbers must be positive for log transform.");
-            setCurrentTransform(TransformType.None);
-            return;
-          }
-          setSelectedNumberData(log10Plus1Transform(currentData as number[]));
-          setCurrentDomain([Math.log10(schemaItem.range.min+1), Math.log10(schemaItem.range.max+1)]);
-          setErrorMessage("");
-          break;
-        case TransformType.Log10Plus1:
-          if (schemaItem.range.min <= -1) {
-            setErrorMessage("Error: All numbers must be greater than -1 for log10(x+1) transform.");
-            setCurrentTransform(TransformType.None);
-            return;
-          }
-          setSelectedNumberData(log10Transform(currentData as number[]));
-          setCurrentDomain([Math.log10(schemaItem.range.min), Math.log10(schemaItem.range.max)]);
-          setErrorMessage("");
-          break;
-        default:
-          break;
-      }
+      setErrorMessage("");
+      return;
     }
+
+    const validationError = validateTransform(key, schemaItem.range.min);
+    if (validationError) {
+      setErrorMessage(validationError);
+      setCurrentTransform(TransformType.None);
+      return;
+    }
+
+    const currentData = matrix[currentIdx] as number[];
+    setCurrentTransform(key);
+    setSelectedNumberData(applyTransform(currentData, key));
+    setCurrentDomain(computeTransformedDomain(schemaItem.range.min, schemaItem.range.max, key, true));
+    setErrorMessage("");
   }
 
   return (

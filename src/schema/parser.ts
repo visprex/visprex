@@ -56,6 +56,8 @@ function analyzeDateTime(
   const frequencies: Record<string, number> = Object.create(null);
   let minUnix = Infinity;
   let maxUnix = -Infinity;
+  let fallbackMinUnix = Infinity;
+  let fallbackMaxUnix = -Infinity;
 
   for (let i = 0; i < len; i++) {
     const v = column[i];
@@ -68,6 +70,9 @@ function analyzeDateTime(
       parsedCache.set(v, unixMs);
     }
 
+    if (unixMs < fallbackMinUnix) fallbackMinUnix = unixMs;
+    if (unixMs > fallbackMaxUnix) fallbackMaxUnix = unixMs;
+
     if (unixMs > 0 && unixMs < minUnix) {
       minUnix = unixMs;
     }
@@ -79,7 +84,11 @@ function analyzeDateTime(
     frequencies[freqKey] = (frequencies[freqKey] || 0) + 1;
   }
 
-  return { minUnix, maxUnix, frequencies: { ...frequencies } };
+  return {
+    minUnix: minUnix === Infinity ? fallbackMinUnix : minUnix,
+    maxUnix: maxUnix === -Infinity ? fallbackMaxUnix : maxUnix,
+    frequencies: { ...frequencies },
+  };
 }
 
 function countCategoricalFrequencies(column: Value[]): Record<string, number> {

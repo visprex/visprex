@@ -86,4 +86,24 @@ describe("linearRegression", () => {
     expect(result.coefficients[0]).toBeCloseTo(0, 2);
     expect(result.coefficients[1]).toBeCloseTo(2, 2);
   });
+
+  it("should compute exact OLS standard errors using n - p degrees of freedom", () => {
+    // x = [1, 2, 3, 4], y = [1, 3, 2, 4]
+    // slope = 0.8, intercept = 0.5, yHat = [1.3, 2.1, 2.9, 3.7], residuals = [-0.3, 0.9, -0.9, 0.3]
+    // SSE = 1.8, df = 4 - 2 = 2, sigma^2 = 0.9
+    // Sxx = 5, SE(slope) = sqrt(0.9 / 5) = sqrt(0.18)
+    const X = [[1, 2, 3, 4]];
+    const y = [1, 3, 2, 4];
+
+    const result = linearRegression(X, y);
+    expect(result.coefficients[0]).toBeCloseTo(0.5, 6);
+    expect(result.coefficients[1]).toBeCloseTo(0.8, 6);
+    expect(result.standardErrors[1]).toBeCloseTo(Math.sqrt(0.18), 6);
+  });
+
+  it("should throw when there are not enough observations for degrees of freedom", () => {
+    const X = [[1, 2]];
+    const y = [3, 5];
+    expect(() => linearRegression(X, y)).toThrow("Not enough observations");
+  });
 });

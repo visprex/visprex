@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import { scaleBand, scaleLinear } from "d3-scale";
-import { bin } from "d3-array";
+import { bin, type Bin } from "d3-array";
 import { select } from "d3-selection";
 import { axisBottom, axisLeft } from "d3-axis";
 
@@ -56,7 +56,7 @@ export const Renderer = memo(({ width, height, domain, data, dataType }: Rendere
         x0: index,
         x1: index + 1,
         length: record[key],
-      } as d3.Bin<number, number>));
+      } as Bin<number, number>));
     }
     return bin()
       .value((d) => d)
