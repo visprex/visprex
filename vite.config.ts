@@ -4,18 +4,24 @@ import path from 'path';
 import { visualizer } from "rollup-plugin-visualizer";
 import Sitemap from 'vite-plugin-sitemap';
 
+const analyze = process.env.ANALYZE === 'true';
+
 export default defineConfig({
   build: {
     outDir: 'dist',
   },
   plugins: [
     react(),
-    visualizer({
-      open: true,
-      filename: "bundle-report.html",
-      gzipSize: true,
-      brotliSize: true,
-    }),
+    ...(analyze
+      ? [
+          visualizer({
+            open: true,
+            filename: "bundle-report.html",
+            gzipSize: true,
+            brotliSize: true,
+          }),
+        ]
+      : []),
     Sitemap({
       hostname: 'https://visprex.com',
       generateRobotsTxt: true,
@@ -23,7 +29,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, 'src'),
+      '@': path.resolve(import.meta.dirname, 'src'),
     },
   },
 });

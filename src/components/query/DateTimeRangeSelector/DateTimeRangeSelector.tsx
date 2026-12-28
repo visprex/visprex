@@ -13,6 +13,32 @@ export const DateTimeRangeSelector: React.FC<DateTimeRangeSelectorProps> = memo(
   const [minVal, setMinVal] = useState<number>(domain.min);
   const [maxVal, setMaxVal] = useState<number>(domain.max);
   const range = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const pendingRangeRef = useRef<[number, number] | null>(null);
+
+  const scheduleOnChange = useCallback(
+    (nextMin: number, nextMax: number) => {
+      pendingRangeRef.current = [nextMin, nextMax];
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (pendingRangeRef.current) {
+          const [start, end] = pendingRangeRef.current;
+          pendingRangeRef.current = null;
+          onChange([new Date(start), new Date(end)]);
+        }
+      });
+    },
+    [onChange]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
 
   const getPercent = useCallback(
     (value: number) => Math.round(((value - domain.min) / (domain.max - domain.min)) * 100),
@@ -39,7 +65,7 @@ export const DateTimeRangeSelector: React.FC<DateTimeRangeSelectorProps> = memo(
         onChange={event => {
           const value = Math.min(Number(event.target.value), maxVal - 1) as number;
           setMinVal(value);
-          onChange([new Date(value), new Date(maxVal)]);
+          scheduleOnChange(value, maxVal);
         }}
         className="thumb z-[1]"
       />
@@ -51,7 +77,7 @@ export const DateTimeRangeSelector: React.FC<DateTimeRangeSelectorProps> = memo(
         onChange={event => {
           const value = Math.max(Number(event.target.value), minVal + 1) as number;
           setMaxVal(value);
-          onChange([new Date(minVal), new Date(value)]);
+          scheduleOnChange(minVal, value);
         }}
         className="thumb z-[2]"
       />
