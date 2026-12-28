@@ -6,25 +6,40 @@ on:
   push:
     branches: [ "main" ]
 
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: Run Vitest & Lint
+    name: Run Vitest, Typecheck & Lint
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
 
       - name: Install Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: 'npm'
 
       - name: Install Dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Run ESLint
-        run: npm run lint
+      - name: Run Lint, Typecheck & Vitest in Parallel
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/eslint . --report-unused-disable-directives --max-warnings 0 &
+          PID_LINT=$!
+          ./node_modules/.bin/tsc --noEmit &
+          PID_TSC=$!
+          ./node_modules/.bin/vitest run &
+          PID_TEST=$!
 
-      - name: Run Vitest
-        run: npm run test
+          STATUS=0
+          wait $PID_LINT || STATUS=1
+          wait $PID_TSC  || STATUS=1
+          wait $PID_TEST || STATUS=1
+          exit $STATUS
