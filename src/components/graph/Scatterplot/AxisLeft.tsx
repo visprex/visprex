@@ -1,9 +1,9 @@
 import { memo, useMemo } from "react";
-import { ScaleLinear } from "d3-scale";
+import { LinearScale } from "@/utils/scales";
 import { convertNumberNotation } from "@/utils/notation";
 
 type AxisLeftProps = {
-  yScale: ScaleLinear<number, number>;
+  yScale: LinearScale;
   pixelsPerTick: number;
   width: number;
 };

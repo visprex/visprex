@@ -1,7 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import Papa from 'papaparse';
-import { Value } from '@/schema';
-import { ColumnarDataset, createColumnarAccumulator } from '@/utils/csv';
+import { ColumnarDataset, parseCsvStream, parseCsvText } from '@/utils/csv';
 import { bucketURL, datasets } from './constants';
 
 interface DataloaderProps {
@@ -9,39 +7,32 @@ interface DataloaderProps {
 }
 
 const Dataloader: React.FC<DataloaderProps> = ({ onDataParsed }) => {
-  const [datasetIdx, setDatasetIdx] = useState<number|null>(null)
+  const [datasetIdx, setDatasetIdx] = useState<number|null>(null);
 
   const handleDownload = useCallback((idx: number) => {
-    Papa.parse<Value[]>(bucketURL + datasets[idx].name, {
-      download: true,
-      header: false,
-      dynamicTyping: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        const accumulator = createColumnarAccumulator();
-        accumulator.pushChunk(results.data);
-        onDataParsed(accumulator.finalize());
-      },
-    });
+    void fetch(bucketURL + datasets[idx].name)
+      .then((res) => {
+        if (!res.ok) throw new Error(`Failed to fetch dataset (${res.status})`);
+        return res.body ? parseCsvStream(res.body) : res.text().then((text) => parseCsvText(text));
+      })
+      .then(onDataParsed)
+      .catch((error) => {
+        console.error('Failed to load dataset:', error);
+      });
   }, [onDataParsed]);
 
-  const [filename, setFilename] = useState<string>('')
+  const [filename, setFilename] = useState<string>('');
   const handleDataLoad = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
-      setFilename(file?.name || '')
+      setFilename(file?.name || '');
       if (file) {
-        const accumulator = createColumnarAccumulator({ replaceMissingWithZero: true });
-        Papa.parse<Value[]>(file, {
-          header: false,
-          dynamicTyping: true,
-          skipEmptyLines: true,
-          chunk: (results) => {
-            accumulator.pushChunk(results.data);
-          },
-          complete: () => {
-            onDataParsed(accumulator.finalize());
-          },
+        const parsePromise =
+          typeof file.stream === 'function'
+            ? parseCsvStream(file.stream(), { replaceMissingWithZero: true })
+            : file.text().then((text) => parseCsvText(text, { replaceMissingWithZero: true }));
+        void parsePromise.then(onDataParsed).catch((error) => {
+          console.error('Failed to parse CSV file:', error);
         });
       }
     },

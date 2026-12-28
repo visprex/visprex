@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import { scaleBand, scaleLinear } from "d3-scale";
+import { createBandScale, interpolateCorrelationColor } from "@/utils/scales";
 import { InteractionData } from "./CorrelationMatrix";
 
 type RendererProps = {
@@ -10,10 +10,6 @@ type RendererProps = {
 };
 
 const MARGIN = { top: 10, right: 50, bottom: 30, left: 30 };
-
-const colorScale = scaleLinear<string>()
-  .domain([-1, 0, 1])
-  .range(["#B22222", "#fff", "#000080"]);
 
 export const Renderer = memo(({
   width,
@@ -35,19 +31,15 @@ export const Renderer = memo(({
     return map;
   }, [allXGroups]);
 
-  const xScale = useMemo(() => {
-    return scaleBand()
-      .range([0, boundsWidth])
-      .domain(allXGroups)
-      .padding(0.01);
-  }, [allXGroups, boundsWidth]);
+  const xScale = useMemo(
+    () => createBandScale(allXGroups, [0, boundsWidth], 0.01),
+    [allXGroups, boundsWidth]
+  );
 
-  const yScale = useMemo(() => {
-    return scaleBand()
-      .range([0, boundsHeight])
-      .domain(allYGroups)
-      .padding(0.01);
-  }, [allYGroups, boundsHeight]);
+  const yScale = useMemo(
+    () => createBandScale(allYGroups, [0, boundsHeight], 0.01),
+    [allYGroups, boundsHeight]
+  );
 
   const allShapes = useMemo(() => {
     const xBandwidth = xScale.bandwidth();
@@ -75,7 +67,7 @@ export const Renderer = memo(({
           width={xBandwidth}
           height={yBandwidth}
           opacity={0.7}
-          fill={Number.isFinite(d.coef) ? colorScale(d.coef) : "gray"}
+          fill={Number.isFinite(d.coef) ? interpolateCorrelationColor(d.coef) : "gray"}
           rx={5}
           stroke={"white"}
           onMouseEnter={() => {
