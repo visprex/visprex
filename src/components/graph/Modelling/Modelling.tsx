@@ -54,14 +54,20 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
   const [xIdxs, setXIdxs] = useState<number[]>([]);
   const [yIdx, setYIdx] = useState<number>(numberSchema[0].index);
 
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 639px)').matches
+      : false
+  );
   const [selectedColumn, setSelectedColumn] = useState<ResultColumn>(ResultColumn.Coefficient);
 
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 640);
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
+    if (typeof window.matchMedia !== 'function') return;
+    const mediaQuery = window.matchMedia('(max-width: 639px)');
+    const handleChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
   }, []);
 
   const featureMatrix = useMemo(
@@ -74,11 +80,18 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
     [matrix, yIdx]
   );
 
-  const result = useMemo(() => {
+  const { result, regressionError } = useMemo(() => {
     if (featureMatrix.length === 0 || targetVector.length === 0) {
-      return null;
+      return { result: null, regressionError: null };
     }
-    return linearRegression(featureMatrix, targetVector);
+    try {
+      return { result: linearRegression(featureMatrix, targetVector), regressionError: null };
+    } catch (err) {
+      return {
+        result: null,
+        regressionError: err instanceof Error ? err.message : 'Unable to fit linear regression model.',
+      };
+    }
   }, [featureMatrix, targetVector]);
 
   return (
@@ -260,6 +273,10 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
               </div>
             )}
           </>
+        ) : regressionError ? (
+          <div className="my-4 text-red-500 text-center">
+            {regressionError}
+          </div>
         ) : (
           <div className="my-4 text-gray-900 text-center">
             Select a dependent variable and at least one independent variable to see the model summary.

@@ -12,16 +12,14 @@ const Dataloader: React.FC<DataloaderProps> = ({ onDataParsed }) => {
   const [datasetIdx, setDatasetIdx] = useState<number|null>(null)
 
   const handleDownload = useCallback((idx: number) => {
-    const accumulator = createColumnarAccumulator();
     Papa.parse<Value[]>(bucketURL + datasets[idx].name, {
       download: true,
       header: false,
       dynamicTyping: true,
       skipEmptyLines: true,
-      chunk: (results) => {
+      complete: (results) => {
+        const accumulator = createColumnarAccumulator();
         accumulator.pushChunk(results.data);
-      },
-      complete: () => {
         onDataParsed(accumulator.finalize());
       },
     });

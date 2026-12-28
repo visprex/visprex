@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { scaleLinear } from "d3-scale";
 import { Schema, NumberSchema, DataType, Value } from "@/schema";
 import { Filter, filterMatrix } from "@/utils/filters";
-import { transformOps, TransformType } from "@/utils/transform";
+import { computeTransformedDomain, transformOps, TransformType, validateTransform } from "@/utils/transform";
 import { Tooltip, InteractionData } from './Tooltip';
 import { AxisBottom } from './AxisBottom';
 import { AxisLeft } from './AxisLeft';
@@ -81,121 +81,39 @@ export const Scatterplot = ({
   const boundsWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const boundsHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
 
-  function handleXTransform(key: string) {
-    const schemaItem = schema[xAxisIdx];
-    if (schemaItem.type === DataType.Categorical || schemaItem.type === DataType.DateTime) {
+  const applyAxisTransform = (
+    axisIdx: number,
+    transform: TransformType,
+    setTransform: React.Dispatch<React.SetStateAction<TransformType>>,
+    setError: React.Dispatch<React.SetStateAction<string>>
+  ) => {
+    const schemaItem = schema[axisIdx];
+    if (schemaItem.type !== DataType.Number) {
       return;
     }
-    switch (key) {
-      case TransformType.None:
-        setXTransform(TransformType.None);
-        setErrorMessageX("");
-        break;
-      case TransformType.Squared:
-        setXTransform(TransformType.Squared);
-        setErrorMessageX("");
-        break;
-      case TransformType.Ln:
-        if (schemaItem.range.min <= 0) {
-          setErrorMessageX("Error: All numbers must be positive for log transform.");
-          setXTransform(TransformType.None);
-          return;
-        }
-        setXTransform(TransformType.Ln);
-        setErrorMessageX("");
-        break;
-      case TransformType.LnPlus1:
-        if (schemaItem.range.min <= -1) {
-          setErrorMessageX("Error: All numbers must be greater than -1 for ln(x+1) transform.");
-          setXTransform(TransformType.None);
-          return;
-        }
-        setXTransform(TransformType.LnPlus1);
-        setErrorMessageX("");
-        break;
-      case TransformType.Log10:
-        if (schemaItem.range.min <= 0) {
-          setErrorMessageX("Error: All numbers must be positive for log transform.");
-          setXTransform(TransformType.None);
-          return;
-        }
-        setXTransform(TransformType.Log10);
-        setErrorMessageX("");
-        break;
-      case TransformType.Log10Plus1:
-        if (schemaItem.range.min <= -1) {
-          setErrorMessageX("Error: All numbers must be greater than -1 for log10(x+1) transform.");
-          setXTransform(TransformType.None);
-          return;
-        }
-        setXTransform(TransformType.Log10Plus1);
-        setErrorMessageX("");
-        break
-      default:
-        break;
+    const validationError = validateTransform(transform, schemaItem.range.min);
+    if (validationError) {
+      setError(validationError);
+      setTransform(TransformType.None);
+      return;
     }
+    setTransform(transform);
+    setError("");
+  };
+
+  function handleXTransform(key: TransformType) {
+    applyAxisTransform(xAxisIdx, key, setXTransform, setErrorMessageX);
   }
 
-  function handleYTransform (key: string) {
-    const schemaItem = schema[yAxisIdx];
-    if (schemaItem.type === DataType.Categorical || schemaItem.type === DataType.DateTime) {
-      return;
-    }
-    switch (key) {
-      case TransformType.None:
-        setYTransform(TransformType.None);
-        setErrorMessageY("");
-        break;
-      case TransformType.Squared:
-        setYTransform(TransformType.Squared);
-        setErrorMessageY("");
-        break;
-      case TransformType.Ln:
-        if (schemaItem.range.min <= 0) {
-          setErrorMessageY("Error: All numbers must be positive for log transform.");
-          setYTransform(TransformType.None);
-          return;
-        }
-        setYTransform(TransformType.Ln);
-        setErrorMessageY("");
-        break;
-      case TransformType.LnPlus1:
-        if (schemaItem.range.min <= -1) {
-          setErrorMessageY("Error: All numbers must be greater than -1 for ln(x+1) transform.");
-          setYTransform(TransformType.None);
-          return;
-        }
-        setYTransform(TransformType.LnPlus1);
-        setErrorMessageY("");
-        break
-      case TransformType.Log10:
-        if (schemaItem.range.min <= 0) {
-          setErrorMessageY("Error: All numbers must be positive for log transform.");
-          setYTransform(TransformType.None);
-          return;
-        }
-        setYTransform(TransformType.Log10);
-        setErrorMessageY("");
-        break;
-      case TransformType.Log10Plus1:
-        if (schemaItem.range.min <= -1) {
-          setErrorMessageY("Error: All numbers must be greater than -1 for log10(x+1) transform.");
-          setYTransform(TransformType.None);
-          return;
-        }
-        setYTransform(TransformType.Log10Plus1);
-        setErrorMessageY("");
-        break
-      default:
-        break;
-    }
+  function handleYTransform(key: TransformType) {
+    applyAxisTransform(yAxisIdx, key, setYTransform, setErrorMessageY);
   }
 
   const handleAddFilter = useCallback((newFilter: Filter) => {
     setFilterState((prev) => {
       const nextFilters = [...prev.filters, newFilter];
       const nextFiltered = filterMatrix(matrix, nextFilters, schema);
-      if (nextFiltered[0].length === matrix[0].length) {
+      if (nextFiltered.length === 0 || nextFiltered[0].length === 0) {
         setErrorMessageFilter(`error: filter (${newFilter.schemaKey} ${newFilter.operator} ${newFilter.value}) results in empty rows.`);
         return prev;
       }
@@ -216,17 +134,15 @@ export const Scatterplot = ({
 
   const xScale = useMemo(() => {
     const xRange = (schema[xAxisIdx] as NumberSchema).range;
-    const xOp = transformOps[xTransform];
     return scaleLinear()
-      .domain([xOp(xRange.min), xOp(xRange.max)])
+      .domain(computeTransformedDomain(xRange.min, xRange.max, xTransform))
       .range([0, boundsWidth]);
   }, [schema, xAxisIdx, xTransform, boundsWidth]);
 
   const yScale = useMemo(() => {
     const yRange = (schema[yAxisIdx] as NumberSchema).range;
-    const yOp = transformOps[yTransform];
     return scaleLinear()
-      .domain([yOp(yRange.min), yOp(yRange.max)])
+      .domain(computeTransformedDomain(yRange.min, yRange.max, yTransform))
       .range([boundsHeight, 0]);
   }, [schema, yAxisIdx, yTransform, boundsHeight]);
 
@@ -312,7 +228,7 @@ export const Scatterplot = ({
     }
   }, []);
 
-  if (filteredMatrix.length === 0) {
+  if (filteredMatrix.length === 0 || filteredMatrix[xAxisIdx].length === 0) {
     return (
       <>
         <div>No data to display. Consider removing filters.</div>

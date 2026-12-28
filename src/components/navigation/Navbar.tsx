@@ -1,8 +1,6 @@
 import React from 'react';
 
-interface NavBarProps {}
-
-const NavBar: React.FC<NavBarProps> = () => {
+const NavBar: React.FC = () => {
   return (
     <div className="w-full">
       <nav className="border-gray-700 bg-gray-800">

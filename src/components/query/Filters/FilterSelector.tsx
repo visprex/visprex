@@ -1,5 +1,5 @@
 import React, { memo, useMemo, useState, useEffect } from 'react';
-import { Schema, NumberSchema, CategoricalSchema, DateTimeSchema, DataType, Value } from "@/schema";
+import { Schema, CategoricalSchema, DataType, Value } from "@/schema";
 import { Filter, Operator, CategoricalFilter, NumberFilter, DateTimeFilter } from "@/utils/filters";
 import { PlusCircleIcon } from '@heroicons/react/24/outline';
 
@@ -28,49 +28,45 @@ export const FilterSelector: React.FC<FilterSelectorProps> = memo(({ schema, onF
   const highCardinalityCategorical = categoricalKeys.length > MAX_SELECT_OPTIONS;
 
   useEffect(() => {
-    if (selectedSchema?.type === DataType.Number || selectedSchema?.type === DataType.DateTime) {
-      const numberSchema = selectedSchema as NumberSchema;
-      let defaultValue: number;
+    if (!selectedSchema) return;
 
+    if (selectedSchema.type === DataType.Number) {
+      let defaultValue: number;
       switch (selectedOperator) {
         case Operator.Equal:
         case Operator.GreaterThan:
         case Operator.GreaterThanOrEqual:
-          defaultValue = numberSchema.range.min;
+          defaultValue = selectedSchema.range.min;
           break;
         case Operator.LessThan:
         case Operator.LessThanOrEqual:
-          defaultValue = numberSchema.range.max;
+          defaultValue = selectedSchema.range.max;
           break;
         default:
-          defaultValue = numberSchema.range.min;
+          defaultValue = selectedSchema.range.min;
       }
       setInputValue(defaultValue);
+      return;
     }
-    if (selectedSchema?.type === DataType.DateTime) {
-      const dateTimeSchema = selectedSchema as DateTimeSchema;
-      let defaultValue: string;
 
-      switch (selectedOperator) {
-        case Operator.GreaterThanOrEqual:
-          defaultValue = dateTimeSchema.range.minDateTime;
-          break;
-        case Operator.LessThanOrEqual:
-          defaultValue = dateTimeSchema.range.maxDateTime;
-          break;
-        default:
-          defaultValue = dateTimeSchema.range.minDateTime;
-      }
+    if (selectedSchema.type === DataType.DateTime) {
+      const defaultValue =
+        selectedOperator === Operator.LessThanOrEqual
+          ? selectedSchema.range.maxDateTime
+          : selectedSchema.range.minDateTime;
       setInputValue(defaultValue);
+      return;
     }
-    if (selectedSchema?.type === DataType.Categorical) {
-      const categoricalSchema = selectedSchema as CategoricalSchema;
-      if (!inputValue || !Object.prototype.hasOwnProperty.call(categoricalSchema.frequencies, String(inputValue))) {
-        setInputValue(categoricalKeys[0] ?? '');
-      }
+
+    if (selectedSchema.type === DataType.Categorical) {
+      setInputValue((prev) => {
+        if (!prev || !Object.prototype.hasOwnProperty.call(selectedSchema.frequencies, String(prev))) {
+          return categoricalKeys[0] ?? '';
+        }
+        return prev;
+      });
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOperator, selectedSchema, selectedSchemaKey, categoricalKeys]);
+  }, [selectedOperator, selectedSchema, categoricalKeys]);
 
   const handleSchemaChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const key = e.target.value;

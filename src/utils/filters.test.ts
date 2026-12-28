@@ -46,10 +46,19 @@ describe("filterMatrix", () => {
     expect(filtered).toEqual([[30], ["A"], ["2023-03-01"]]);
   });
 
-  test("returns original matrix when filters match zero rows", () => {
+  test("returns empty columns when filters match zero rows", () => {
     const filtered = filterMatrix(
       matrix,
       [{ type: DataType.Number, schemaKey: "score", operator: Operator.GreaterThan, value: 999 }],
+      schema
+    );
+    expect(filtered).toEqual([[], [], []]);
+  });
+
+  test("returns original matrix when filters match all rows", () => {
+    const filtered = filterMatrix(
+      matrix,
+      [{ type: DataType.Number, schemaKey: "score", operator: Operator.GreaterThanOrEqual, value: 0 }],
       schema
     );
     expect(filtered).toBe(matrix);

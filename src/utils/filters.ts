@@ -119,7 +119,7 @@ export function filterMatrix(matrix: Value[][], filters: Filter[], schema: Schem
     const f = filters[i];
     const schemaItem = schemaByKey.get(f.schemaKey);
     if (schemaItem === undefined) {
-      return matrix;
+      return matrix.map(() => []);
     }
     if (schemaItem.type === DataType.Categorical) {
       compiledFilters.push({
@@ -179,7 +179,10 @@ export function filterMatrix(matrix: Value[][], filters: Filter[], schema: Schem
   }
 
   const matchCount = matchingIndices.length;
-  if (matchCount === 0 || matchCount === nRows) {
+  if (matchCount === 0) {
+    return matrix.map(() => []);
+  }
+  if (matchCount === nRows) {
     return matrix;
   }
 

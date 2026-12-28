@@ -79,9 +79,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (elementRef.current) {
-      setWidth(elementRef.current.offsetWidth);
+    const el = elementRef.current;
+    if (!el) return;
+    const updateWidth = () => setWidth(el.offsetWidth);
+    updateWidth();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(el);
+      return () => observer.disconnect();
     }
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
   }, []);
 
   const { numericalCount, dateTimeCount } = useMemo(() => {
@@ -160,7 +168,11 @@ export default function App() {
               <NoDatasetSelected/>)
             }
             {currentTab === 'Correlation Matrix' && (schema.length > 0 ? <CorrelationMatrix height={450} width={width} matrix={matrix} keys={keys} schema={schema}/> : <NoDatasetSelected/>)}
-            {currentTab === 'Modelling' && (schema.length > 0 ? <Modelling matrix={matrix} schema={schema} keys={keys}/> : <NoDatasetSelected/>)}
+            {currentTab === 'Modelling' && (schema.length > 0 ?
+              numericalCount > 1 ?
+                <Modelling matrix={matrix} schema={schema} keys={keys}/>
+                : <NotEnoughNumericalColumns/>
+              : <NoDatasetSelected/>)}
           </Suspense>
         </div>
     </div>

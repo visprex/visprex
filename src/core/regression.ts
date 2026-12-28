@@ -194,7 +194,11 @@ export function linearRegression(
     SST += diff * diff;
   }
 
-  const sigmaSquared = SSE / (n - (p + (addIntercept ? 1 : 0)));
+  const df = n - p;
+  if (df <= 0) {
+    throw new Error("Not enough observations to estimate regression standard errors.");
+  }
+  const sigmaSquared = SSE / df;
   const standardErrors = new Array<number>(p);
   for (let i = 0; i < p; i++) {
     standardErrors[i] = Math.sqrt(XtXInv[i][i] * sigmaSquared);
