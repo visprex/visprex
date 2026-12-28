@@ -1,22 +1,58 @@
 export function vectorToMatrix(vec: number[]): number[][] {
-  return vec.map(v => [v]);
+  const n = vec.length;
+  const result: number[][] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    result[i] = [vec[i]];
+  }
+  return result;
 }
 
 export function flatten(matrix: number[][]): number[] {
-  return matrix.map(row => row[0]);
+  const n = matrix.length;
+  const result: number[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    result[i] = matrix[i][0];
+  }
+  return result;
 }
 
 export function multiply(A: number[][], B: number[][]): number[][] {
-  return A.map(row =>
-      Array.from({ length: B[0].length }, (_, j) =>
-          row.reduce((sum, a, k) => sum + a * B[k][j], 0)
-      )
-  );
+  const m = A.length;
+  if (m === 0 || B.length === 0) return [];
+  const kLen = B.length;
+  const n = B[0].length;
+  const result: number[][] = new Array(m);
+
+  for (let i = 0; i < m; i++) {
+    const rowA = A[i];
+    const rowC = new Array<number>(n).fill(0);
+    for (let k = 0; k < kLen; k++) {
+      const aik = rowA[k];
+      if (aik === 0) continue;
+      const rowB = B[k];
+      for (let j = 0; j < n; j++) {
+        rowC[j] += aik * rowB[j];
+      }
+    }
+    result[i] = rowC;
+  }
+
+  return result;
 }
 
 export function transpose(A: number[][]): number[][] {
-  if (A.length === 0) return [];
-  return A[0].map((_, colIndex) => A.map(row => row[colIndex]));
+  const nRows = A.length;
+  if (nRows === 0) return [];
+  const nCols = A[0].length;
+  const result: number[][] = new Array(nCols);
+  for (let c = 0; c < nCols; c++) {
+    const col = new Array<number>(nRows);
+    for (let r = 0; r < nRows; r++) {
+      col[r] = A[r][c];
+    }
+    result[c] = col;
+  }
+  return result;
 }
 
 /*
@@ -26,70 +62,115 @@ export function transpose(A: number[][]): number[][] {
 export function LUDecomposition(A: number[][]): { L: number[][]; U: number[][]; P: number[][] } {
   const n = A.length;
 
-  const L = Array.from({ length: n }, (_, i) =>
-    Array.from({ length: n }, (_, j) => (i === j ? 1 : 0) as number)
-  );
+  const L: number[][] = new Array(n);
+  const U: number[][] = new Array(n);
+  const P: number[][] = new Array(n);
 
-  const U = A.map(row => [...row]);
-  const P = Array.from({ length: n }, (_, i) =>
-    Array.from({ length: n }, (_, j) => (i === j ? 1 : 0) as number)
-  );
+  for (let i = 0; i < n; i++) {
+    const rowL = new Array<number>(n).fill(0);
+    rowL[i] = 1;
+    L[i] = rowL;
+
+    const rowP = new Array<number>(n).fill(0);
+    rowP[i] = 1;
+    P[i] = rowP;
+
+    U[i] = A[i].slice();
+  }
 
   for (let i = 0; i < n; i++) {
     let pivot = i;
+    let maxVal = Math.abs(U[i][i]);
     for (let k = i + 1; k < n; k++) {
-      if (Math.abs(U[k][i]) > Math.abs(U[pivot][i])) pivot = k;
+      const absVal = Math.abs(U[k][i]);
+      if (absVal > maxVal) {
+        maxVal = absVal;
+        pivot = k;
+      }
     }
 
     if (pivot !== i) {
-      [U[i], U[pivot]] = [U[pivot], U[i]];
-      [P[i], P[pivot]] = [P[pivot], P[i]];
-      for (let j = 0; j < i; j++) [L[i][j], L[pivot][j]] = [L[pivot][j], L[i][j]];
+      const tmpU = U[i];
+      U[i] = U[pivot];
+      U[pivot] = tmpU;
+
+      const tmpP = P[i];
+      P[i] = P[pivot];
+      P[pivot] = tmpP;
+
+      const rowLi = L[i];
+      const rowLp = L[pivot];
+      for (let j = 0; j < i; j++) {
+        const tmp = rowLi[j];
+        rowLi[j] = rowLp[j];
+        rowLp[j] = tmp;
+      }
     }
 
-    if (U[i][i] === 0) throw new Error("Matrix is singular and cannot be decomposed.");
+    const rowUi = U[i];
+    const pivotVal = rowUi[i];
+    if (pivotVal === 0) throw new Error("Matrix is singular and cannot be decomposed.");
 
     for (let j = i + 1; j < n; j++) {
-      L[j][i] = U[j][i] / U[i][i];
-      for (let k = i; k < n; k++) U[j][k] -= L[j][i] * U[i][k];
+      const rowUj = U[j];
+      const factor = rowUj[i] / pivotVal;
+      L[j][i] = factor;
+      rowUj[i] = 0;
+      if (factor !== 0) {
+        for (let k = i + 1; k < n; k++) {
+          rowUj[k] -= factor * rowUi[k];
+        }
+      }
     }
   }
 
   return { L, U, P };
 }
 
-
-
 export function inverse(A: number[][]): number[][] | null {
   const n = A.length;
   const { L, U, P } = LUDecomposition(A);
 
-  if (U.some((row, i) => row[i] === 0)) return null;
-
-  const invA = Array.from({ length: n }, () => Array(n).fill(0));
-  const Y = Array.from({ length: n }, () => Array(n).fill(0));
-
-  // Forward substitution: Solve LY = P
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      let sum = 0;
-      for (let k = 0; k < i; k++) {
-        sum += L[i][k] * Y[k][j];
-      }
-      Y[i][j] = P[i][j] - sum;
-    }
+  for (let i = 0; i < n; i++) {
+    if (U[i][i] === 0) return null;
   }
 
-  // Backward substitution: Solve UX = Y
-  for (let j = 0; j < n; j++) {
-    for (let i = n - 1; i >= 0; i--) {
-      let sum = 0;
-      for (let k = i + 1; k < n; k++) {
-        sum += U[i][k] * invA[k][j];
+  const Y: number[][] = new Array(n);
+  // Forward substitution: Solve LY = P (row-major traversal for cache locality)
+  for (let i = 0; i < n; i++) {
+    const rowY = P[i].slice();
+    const rowL = L[i];
+    for (let k = 0; k < i; k++) {
+      const lik = rowL[k];
+      if (lik === 0) continue;
+      const rowYk = Y[k];
+      for (let j = 0; j < n; j++) {
+        rowY[j] -= lik * rowYk[j];
       }
-      if (U[i][i] === 0) return null;
-      invA[i][j] = (Y[i][j] - sum) / U[i][i];
     }
+    Y[i] = rowY;
+  }
+
+  const invA: number[][] = new Array(n);
+  // Backward substitution: Solve UX = Y (row-major traversal for cache locality)
+  for (let i = n - 1; i >= 0; i--) {
+    const rowInv = Y[i].slice();
+    const rowU = U[i];
+    for (let k = i + 1; k < n; k++) {
+      const uik = rowU[k];
+      if (uik === 0) continue;
+      const rowInvK = invA[k];
+      for (let j = 0; j < n; j++) {
+        rowInv[j] -= uik * rowInvK[j];
+      }
+    }
+    const diag = rowU[i];
+    if (diag === 0) return null;
+    const invDiag = 1 / diag;
+    for (let j = 0; j < n; j++) {
+      rowInv[j] *= invDiag;
+    }
+    invA[i] = rowInv;
   }
 
   return invA;

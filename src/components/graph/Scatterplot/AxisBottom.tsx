@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { ScaleLinear } from "d3-scale";
 import { convertNumberNotation } from "@/utils/notation";
 
@@ -10,14 +10,13 @@ type AxisBottomProps = {
 
 const TICK_LENGTH = 10;
 
-export const AxisBottom = ({
+export const AxisBottom = memo(({
   xScale,
   pixelsPerTick,
   height,
 }: AxisBottomProps) => {
-  const range = xScale.range();
-
   const ticks = useMemo(() => {
+    const range = xScale.range();
     const width = range[1] - range[0];
     const numberOfTicksTarget = Math.floor(width / pixelsPerTick);
 
@@ -25,7 +24,7 @@ export const AxisBottom = ({
       value,
       xOffset: xScale(value),
     }));
-  }, [pixelsPerTick, range, xScale]);
+  }, [pixelsPerTick, xScale]);
 
   return (
     <>
@@ -53,4 +52,5 @@ export const AxisBottom = ({
       ))}
     </>
   );
-};
+});
+AxisBottom.displayName = "AxisBottom";

@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { scaleLinear } from "d3-scale";
-import { select } from "d3-selection";
-import { axisBottom, axisLeft } from "d3-axis";
 import { Schema, NumberSchema, DataType, Value } from "@/schema";
 import { Filter, filterMatrix } from "@/utils/filters";
 import { transformOps, TransformType } from "@/utils/transform";
@@ -38,6 +36,8 @@ const displayTransform = (transform: TransformType, axis: string) => {
   }
 }
 
+const MARGIN = { top: 30, right: 35, bottom: 30, left: 40 };
+
 export const Scatterplot = ({
   width,
   height,
@@ -45,9 +45,11 @@ export const Scatterplot = ({
   schema,
   keys,
 } : ScatterplotProps) => {
-  const scatterRef = useRef<SVGSVGElement>(null);
-  const numberSchema = schema.filter((schemaItem) => schemaItem.type === DataType.Number) as NumberSchema[];
-  
+  const numberSchema = useMemo(
+    () => schema.filter((schemaItem) => schemaItem.type === DataType.Number) as NumberSchema[],
+    [schema]
+  );
+
   const [filters, setFilters] = useState<Filter[]>([]);
 
   const [xAxisIdx, setXAxisIdx] = useState(numberSchema[0].index);
@@ -60,18 +62,15 @@ export const Scatterplot = ({
   const [errorMessageY, setErrorMessageY] = useState("");
   const [errorMessageFilter, setErrorMessageFilter] = useState("");
 
-
   const [hovered, setHovered] = useState<InteractionData | null>(null);
 
-  const margin = { top: 30, right: 35, bottom: 30, left: 40 };
-  const boundsWidth = width - margin.left - margin.right;
-  const boundsHeight = height - margin.top - margin.bottom;
+  const boundsWidth = width - MARGIN.left - MARGIN.right;
+  const boundsHeight = height - MARGIN.top - MARGIN.bottom;
 
-  const [filteredMatrix, setFilteredMatrix] = useState<Value[][]>(matrix);
-
-  useEffect(() => {
-    setFilteredMatrix(filterMatrix(matrix, filters, schema));
-  }, [matrix, filters, schema]);
+  const filteredMatrix = useMemo(
+    () => filterMatrix(matrix, filters, schema),
+    [matrix, filters, schema]
+  );
 
   function handleXTransform(key: string) {
     const schemaItem = schema[xAxisIdx];
@@ -183,58 +182,81 @@ export const Scatterplot = ({
     }
   }
 
-  const handleAddFilter = (newFilter: Filter) => {
+  const handleAddFilter = useCallback((newFilter: Filter) => {
     setFilters((prevFilters) => {
       if (filterMatrix(matrix, [...prevFilters, newFilter], schema)[0].length === matrix[0].length) {
         setErrorMessageFilter(`error: filter (${newFilter.schemaKey} ${newFilter.operator} ${newFilter.value}) results in empty rows.`);
         return prevFilters;
       }
       setErrorMessageFilter("");
-      return [...prevFilters, newFilter]
+      return [...prevFilters, newFilter];
     });
-  };
+  }, [matrix, schema]);
 
-  const handleRemoveFilter = (index: number) => {
+  const handleRemoveFilter = useCallback((index: number) => {
     setFilters((prevFilters) => prevFilters.filter((_, i) => i !== index));
-  };
+  }, []);
 
-  const svg = select(scatterRef.current!);
-  const domain = {
-    x: [
-      transformOps[xTransform]((schema[xAxisIdx] as NumberSchema).range.min),
-      transformOps[xTransform]((schema[xAxisIdx] as NumberSchema).range.max)
-    ],
-    y: [
-      transformOps[yTransform]((schema[yAxisIdx] as NumberSchema).range.min),
-      transformOps[yTransform]((schema[yAxisIdx] as NumberSchema).range.max)
-    ]
-  };
-  const xScale = scaleLinear()
-    .domain(domain.x)
-    .range([0, boundsWidth]);
+  const xScale = useMemo(() => {
+    const xRange = (schema[xAxisIdx] as NumberSchema).range;
+    const xOp = transformOps[xTransform];
+    return scaleLinear()
+      .domain([xOp(xRange.min), xOp(xRange.max)])
+      .range([0, boundsWidth]);
+  }, [schema, xAxisIdx, xTransform, boundsWidth]);
 
-  const yScale = scaleLinear()
-    .domain(domain.y)
-    .range([boundsHeight, 0]);
+  const yScale = useMemo(() => {
+    const yRange = (schema[yAxisIdx] as NumberSchema).range;
+    const yOp = transformOps[yTransform];
+    return scaleLinear()
+      .domain([yOp(yRange.min), yOp(yRange.max)])
+      .range([boundsHeight, 0]);
+  }, [schema, yAxisIdx, yTransform, boundsHeight]);
 
-  const xAxis = axisBottom(xScale);
-  const yAxis = axisLeft(yScale);
+  const rowCount = filteredMatrix.length > 0 ? filteredMatrix[xAxisIdx].length : 0;
+  const tooManyRows = rowCount > MAX_ROWS_TO_DISPLAY_FOR_SCATTERPLOT;
 
-  svg.selectAll('*').remove();
+  const circles = useMemo(() => {
+    if (filteredMatrix.length === 0 || tooManyRows) {
+      return [];
+    }
+    const xCol = filteredMatrix[xAxisIdx];
+    const yCol = filteredMatrix[yAxisIdx];
+    const xOp = transformOps[xTransform];
+    const yOp = transformOps[yTransform];
+    const len = xCol.length;
+    const items = new Array(len);
 
-  const plot = svg.append('g')
-    .attr('transform', `translate(${margin.left},${margin.top})`);
+    for (let i = 0; i < len; i++) {
+      const cx = xScale(xOp(xCol[i] as number));
+      const cy = yScale(yOp(yCol[i] as number));
+      const rowIdx = i;
+      items[i] = (
+        <circle
+          key={rowIdx}
+          r={8}
+          cx={cx}
+          cy={cy}
+          fill="#3F51B5"
+          fillOpacity={0.6}
+          onMouseEnter={() => {
+            const values = filteredMatrix.map((col) => col[rowIdx]);
+            setHovered({
+              xPos: cx,
+              yPos: cy,
+              keys,
+              values,
+            });
+          }}
+          onMouseLeave={() => setHovered(null)}
+        />
+      );
+    }
 
-  plot.append('g')
-    .attr('class', 'x-axis')
-    .attr('transform', `translate(0, ${boundsHeight})`)
-    .call(xAxis);
+    return items;
+  }, [filteredMatrix, tooManyRows, xAxisIdx, yAxisIdx, xTransform, yTransform, xScale, yScale, keys]);
 
-  plot.append('g')
-    .attr('class', 'y-axis')
-    .call(yAxis);
-  
-  if (filterMatrix(matrix, filters, schema).length === 0) {
+  if (filteredMatrix.length === 0) {
     return (
       <>
         <div>No data to display. Consider removing filters.</div>
@@ -243,47 +265,17 @@ export const Scatterplot = ({
     );
   }
 
-  const data = filteredMatrix[xAxisIdx].map((xValue, index) => ({
-      name: index,
-      x: transformOps[xTransform](xValue as number),
-      y: transformOps[yTransform](filteredMatrix[yAxisIdx][index] as number)
-    })
-  );
-
-  const circles = data.map((d, i) => {
-    const values = keys.map((key) =>filteredMatrix[keys.indexOf(key)][i]);
-    return (
-      <circle
-        key={i}
-        r={8}
-        cx={xScale(d.x)}
-        cy={yScale(d.y)}
-        fill="#3F51B5"
-        fillOpacity={0.6}
-        onMouseEnter={() =>
-          setHovered({
-            xPos: xScale(d.x),
-            yPos: yScale(d.y),
-            keys,
-            values,
-          })
-        }
-        onMouseLeave={() => setHovered(null)}
-      />
-    );
-  });
-
   return (
     <div id='scatterplot' className='mx-auto'>
       {
-        circles.length > MAX_ROWS_TO_DISPLAY_FOR_SCATTERPLOT ? <TooManyRows rows={circles.length} /> :
+        tooManyRows ? <TooManyRows rows={rowCount} /> :
         <>
           <div className="relative my-5">
             <svg width={width} height={height}>
               <g
                 width={boundsWidth}
                 height={boundsHeight}
-                transform={`translate(${[margin.left, margin.top].join(",")})`}
+                transform={`translate(${[MARGIN.left, MARGIN.top].join(",")})`}
               >
                 <AxisLeft yScale={yScale} pixelsPerTick={40} width={boundsWidth} />
                 <g transform={`translate(0, ${boundsHeight})`}>
@@ -304,8 +296,8 @@ export const Scatterplot = ({
                 top: 0,
                 left: 0,
                 pointerEvents: "none",
-                marginLeft: margin.left,
-                marginTop: margin.top,
+                marginLeft: MARGIN.left,
+                marginTop: MARGIN.top,
               }}
             >
               <Tooltip interactionData={hovered} boundsHeight={boundsHeight} />

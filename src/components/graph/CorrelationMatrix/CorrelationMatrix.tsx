@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Schema, Value } from "@/schema";
-import { calculateCorrelations, Correlation } from '@/core';
+import { calculateCorrelations } from '@/core';
 import { Tooltip } from './Tooltip';
 import { Renderer } from './Renderer';
 
@@ -22,18 +22,10 @@ export type InteractionData = {
 };
 
 export const CorrelationMatrix = ({ width, height, matrix, schema } : CorrelationMatrixProps) => {
-  const [corr, setCorr] = useState<Correlation[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    setCorr(calculateCorrelations(matrix, schema)),
-    setIsLoading(false);
-  }, [matrix, schema]);
-
+  const corr = useMemo(() => calculateCorrelations(matrix, schema), [matrix, schema]);
   const [hoveredCell, setHoveredCell] = useState<InteractionData | null>(null);
 
   return (
-    isLoading ? <div>Calculating...</div> :
      <div style={{ position: "relative" }}>
       <Renderer
         width={width}

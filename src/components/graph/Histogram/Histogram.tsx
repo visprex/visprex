@@ -20,31 +20,21 @@ export const Histogram = ({
   schema,
   keys
 }: HistogramProps) => {
-  const firstSchemaItem = schema[0];
-
-  let initialDomain: [number, number];
-  firstSchemaItem.type === DataType.Number ?
-    initialDomain = [(firstSchemaItem as NumberSchema).range.min-1, (firstSchemaItem as NumberSchema).range.max+1] :
-    initialDomain = [0,Object.keys(firstSchemaItem.frequencies).length];
-
-  let initialNumberData: number[];
-  let initialStringData: {[key: string]:number};
-
-  if (firstSchemaItem.type === DataType.Number) {
-    initialNumberData = matrix[0].map((d) => d as number)
-    initialStringData = {}
-  } else {
-    initialNumberData = []
-    initialStringData = firstSchemaItem.frequencies
-  }
-
-  const [selectedNumberData, setSelectedNumberData] = useState<number[]>(initialNumberData);
-  const [selectedStringData, setSelectedStringData] = useState<{[key: string]:number}>(initialStringData);
+  const [selectedNumberData, setSelectedNumberData] = useState<number[]>(() =>
+    schema[0].type === DataType.Number ? (matrix[0] as number[]) : []
+  );
+  const [selectedStringData, setSelectedStringData] = useState<{[key: string]:number}>(() =>
+    schema[0].type === DataType.Number ? {} : schema[0].frequencies
+  );
 
   const [currentIdx, setCurrentIdx] = useState(0);
 
-  const [currentDomain, setCurrentDomain] = useState<[number, number]>(initialDomain);
-  const [currentDataType, setCurrentDataType] = useState(firstSchemaItem.type);
+  const [currentDomain, setCurrentDomain] = useState<[number, number]>(() =>
+    schema[0].type === DataType.Number
+      ? [(schema[0] as NumberSchema).range.min - 1, (schema[0] as NumberSchema).range.max + 1]
+      : [0, Object.keys(schema[0].frequencies).length]
+  );
+  const [currentDataType, setCurrentDataType] = useState(() => schema[0].type);
   
   const [currentTransform, setCurrentTransform] = useState(TransformType.None);
   const [errorMessage, setErrorMessage] = useState("");

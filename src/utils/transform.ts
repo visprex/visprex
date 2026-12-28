@@ -10,7 +10,34 @@ export enum TransformType {
 }
 
 export function transpose(matrix: Value[][]): Value[][] {
-    return matrix[0].map((_, colIndex) => matrix.map(row => row[colIndex]));
+    const nRows = matrix.length;
+    if (nRows === 0) return [];
+    const nCols = matrix[0].length;
+    const result: Value[][] = new Array(nCols);
+    for (let c = 0; c < nCols; c++) {
+        const col = new Array<Value>(nRows);
+        for (let r = 0; r < nRows; r++) {
+            col[r] = matrix[r][c];
+        }
+        result[c] = col;
+    }
+    return result;
+}
+
+export function rowsToColumns(rows: Record<string, Value>[], keys: string[]): Value[][] {
+    const nRows = rows.length;
+    const nCols = keys.length;
+    const result: Value[][] = new Array(nCols);
+    for (let c = 0; c < nCols; c++) {
+        result[c] = new Array<Value>(nRows);
+    }
+    for (let r = 0; r < nRows; r++) {
+        const row = rows[r];
+        for (let c = 0; c < nCols; c++) {
+            result[c][r] = row[keys[c]];
+        }
+    }
+    return result;
 }
 
 export function log10Transform(array: number[]): number[] {

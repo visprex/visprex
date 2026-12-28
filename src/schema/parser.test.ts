@@ -97,4 +97,17 @@ describe("inferSchema", () => {
     const schema = inferSchema(keys, matrix);
     expect(schema).toEqual([]);
   });
+
+  test("should handle large datasets without stack overflow", () => {
+    const n = 150000;
+    const col = Array.from({ length: n }, (_, i) => i);
+    const schema = inferSchema(["seq"], [col]);
+
+    expect(schema.length).toBe(1);
+    expect(schema[0].type).toBe(DataType.Number);
+    const numSchema = schema[0] as NumberSchema;
+    expect(numSchema.range.min).toBe(0);
+    expect(numSchema.range.max).toBe(n - 1);
+    expect(numSchema.mean).toBeCloseTo((n - 1) / 2, 5);
+  });
 });

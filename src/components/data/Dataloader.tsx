@@ -1,24 +1,24 @@
 import React, { useState, useCallback } from 'react';
 import Papa from 'papaparse';
+import { Value } from '@/schema';
 import { bucketURL, datasets } from './constants';
 
 interface DataloaderProps {
-  onDataParsed: (data: Papa.ParseResult<never[]>) => void;
+  onDataParsed: (data: Papa.ParseResult<Record<string, Value>>) => void;
 }
 
 const Dataloader: React.FC<DataloaderProps> = ({ onDataParsed }) => {
   const [datasetIdx, setDatasetIdx] = useState<number|null>(null)
 
-  const handleDownload = (idx: number) => {
-    Papa.parse(bucketURL + datasets[idx].name, {
-        download: true,
-        complete: onDataParsed,
-        header: true,
-        dynamicTyping: true,
-        skipEmptyLines: true
-      }
-    ), [onDataParsed]
-  };
+  const handleDownload = useCallback((idx: number) => {
+    Papa.parse<Record<string, Value>>(bucketURL + datasets[idx].name, {
+      download: true,
+      complete: onDataParsed,
+      header: true,
+      dynamicTyping: true,
+      skipEmptyLines: true
+    });
+  }, [onDataParsed]);
 
   const [filename, setFilename] = useState<string>('')
   const handleDataLoad = useCallback(

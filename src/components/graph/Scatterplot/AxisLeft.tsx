@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { ScaleLinear } from "d3-scale";
 import { convertNumberNotation } from "@/utils/notation";
 
@@ -10,10 +10,9 @@ type AxisLeftProps = {
 
 const TICK_LENGTH = 10;
 
-export const AxisLeft = ({ yScale, pixelsPerTick, width }: AxisLeftProps) => {
-  const range = yScale.range();
-
+export const AxisLeft = memo(({ yScale, pixelsPerTick, width }: AxisLeftProps) => {
   const ticks = useMemo(() => {
+    const range = yScale.range();
     const height = range[0] - range[1];
     const numberOfTicksTarget = Math.floor(height / pixelsPerTick);
 
@@ -21,7 +20,7 @@ export const AxisLeft = ({ yScale, pixelsPerTick, width }: AxisLeftProps) => {
       value,
       yOffset: yScale(value),
     }));
-  }, [pixelsPerTick, range, yScale]);
+  }, [pixelsPerTick, yScale]);
 
   return (
     <>
@@ -49,4 +48,5 @@ export const AxisLeft = ({ yScale, pixelsPerTick, width }: AxisLeftProps) => {
       ))}
     </>
   );
-};
+});
+AxisLeft.displayName = "AxisLeft";
