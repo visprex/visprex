@@ -1,9 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { filterMatrix, Operator } from "./filters";
+import { filterMatrix, filterRowIndices, Operator } from "./filters";
 import { DataType, Schema, Value } from "@/schema";
-import { rowsToColumns } from "./transform";
 
-describe("filterMatrix", () => {
+describe("filterMatrix & filterRowIndices", () => {
   const schema: Schema[] = [
     { key: "score", type: DataType.Number, rows: 4, index: 0, range: { min: 10, max: 40 }, mean: 25 },
     { key: "group", type: DataType.Categorical, rows: 4, index: 1, frequencies: { A: 2, B: 2 } },
@@ -28,53 +27,35 @@ describe("filterMatrix", () => {
     ["2023-01-01", "2023-02-01", "2023-03-01", "2023-04-01"],
   ];
 
-  test("returns original matrix when no filters are given", () => {
+  test("returns original matrix / null indices when no filters are given", () => {
+    expect(filterRowIndices(matrix, [], schema)).toBeNull();
     expect(filterMatrix(matrix, [], schema)).toBe(matrix);
   });
 
   test("filters by number, categorical, and datetime predicates", () => {
-    const filtered = filterMatrix(
-      matrix,
-      [
-        { type: DataType.Number, schemaKey: "score", operator: Operator.GreaterThanOrEqual, value: 20 },
-        { type: DataType.Categorical, schemaKey: "group", operator: Operator.Equal, value: "A" },
-        { type: DataType.DateTime, schemaKey: "date", operator: Operator.GreaterThanOrEqual, value: "2023-02-01" },
-      ],
-      schema
-    );
-
-    expect(filtered).toEqual([[30], ["A"], ["2023-03-01"]]);
-  });
-
-  test("returns empty columns when filters match zero rows", () => {
-    const filtered = filterMatrix(
-      matrix,
-      [{ type: DataType.Number, schemaKey: "score", operator: Operator.GreaterThan, value: 999 }],
-      schema
-    );
-    expect(filtered).toEqual([[], [], []]);
-  });
-
-  test("returns original matrix when filters match all rows", () => {
-    const filtered = filterMatrix(
-      matrix,
-      [{ type: DataType.Number, schemaKey: "score", operator: Operator.GreaterThanOrEqual, value: 0 }],
-      schema
-    );
-    expect(filtered).toBe(matrix);
-  });
-});
-
-describe("rowsToColumns", () => {
-  test("converts row objects directly to column-major matrix", () => {
-    const rows: Record<string, Value>[] = [
-      { a: 1, b: "x" },
-      { a: 2, b: "y" },
-      { a: 3, b: "z" },
+    const activeFilters = [
+      { type: DataType.Number as const, schemaKey: "score", operator: Operator.GreaterThanOrEqual, value: 20 },
+      { type: DataType.Categorical as const, schemaKey: "group", operator: Operator.Equal, value: "A" },
+      { type: DataType.DateTime as const, schemaKey: "date", operator: Operator.GreaterThanOrEqual, value: "2023-02-01" },
     ];
-    expect(rowsToColumns(rows, ["a", "b"])).toEqual([
-      [1, 2, 3],
-      ["x", "y", "z"],
-    ]);
+
+    expect(Array.from(filterRowIndices(matrix, activeFilters, schema)!)).toEqual([2]);
+    expect(filterMatrix(matrix, activeFilters, schema)).toEqual([[30], ["A"], ["2023-03-01"]]);
+  });
+
+  test("returns empty columns / empty Int32Array when filters match zero rows", () => {
+    const activeFilters = [
+      { type: DataType.Number as const, schemaKey: "score", operator: Operator.GreaterThan, value: 999 },
+    ];
+    expect(filterRowIndices(matrix, activeFilters, schema)!.length).toBe(0);
+    expect(filterMatrix(matrix, activeFilters, schema)).toEqual([[], [], []]);
+  });
+
+  test("returns original matrix / null indices when filters match all rows", () => {
+    const activeFilters = [
+      { type: DataType.Number as const, schemaKey: "score", operator: Operator.GreaterThanOrEqual, value: 0 },
+    ];
+    expect(filterRowIndices(matrix, activeFilters, schema)).toBeNull();
+    expect(filterMatrix(matrix, activeFilters, schema)).toBe(matrix);
   });
 });

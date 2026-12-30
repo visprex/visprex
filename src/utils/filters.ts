@@ -1,4 +1,4 @@
-import { DataType, Schema, Value } from "@/schema";
+import { DataType, Schema, Value, parseDateTimeToUnixMs } from "@/schema";
 
 export enum Operator {
   Equal = "=",
@@ -91,7 +91,7 @@ function applyDateTimeFilter(
 ): boolean {
   let rowTime = cache.get(value);
   if (rowTime === undefined) {
-    rowTime = new Date(value).getTime();
+    rowTime = parseDateTimeToUnixMs(value);
     cache.set(value, rowTime);
   }
   switch (operator) {
@@ -104,9 +104,17 @@ function applyDateTimeFilter(
   }
 }
 
-export function filterMatrix(matrix: Value[][], filters: Filter[], schema: Schema[]): Value[][] {
+/**
+ * Computes the matching row indices for `filters` without copying any columns.
+ * Returns `null` when all rows match (no filtering needed), or an `Int32Array` of matching row indices.
+ */
+export function filterRowIndices(
+  matrix: Value[][],
+  filters: Filter[],
+  schema: Schema[]
+): Int32Array | null {
   if (filters.length === 0 || matrix.length === 0) {
-    return matrix;
+    return null;
   }
 
   const schemaByKey = new Map<string, Schema>();
@@ -119,7 +127,7 @@ export function filterMatrix(matrix: Value[][], filters: Filter[], schema: Schem
     const f = filters[i];
     const schemaItem = schemaByKey.get(f.schemaKey);
     if (schemaItem === undefined) {
-      return matrix.map(() => []);
+      return new Int32Array(0);
     }
     if (schemaItem.type === DataType.Categorical) {
       compiledFilters.push({
@@ -133,7 +141,7 @@ export function filterMatrix(matrix: Value[][], filters: Filter[], schema: Schem
         type: DataType.DateTime,
         colIndex: schemaItem.index,
         operator: f.operator,
-        timeValue: new Date((f as DateTimeFilter).value).getTime(),
+        timeValue: parseDateTimeToUnixMs((f as DateTimeFilter).value),
         cache: new Map<string, number>(),
       });
     } else {
@@ -146,10 +154,10 @@ export function filterMatrix(matrix: Value[][], filters: Filter[], schema: Schem
     }
   }
 
-  const nCols = matrix.length;
   const nRows = matrix[0].length;
   const nFilters = compiledFilters.length;
-  const matchingIndices: number[] = [];
+  const buf = new Int32Array(nRows);
+  let matchCount = 0;
 
   for (let r = 0; r < nRows; r++) {
     let matches = true;
@@ -174,24 +182,33 @@ export function filterMatrix(matrix: Value[][], filters: Filter[], schema: Schem
       }
     }
     if (matches) {
-      matchingIndices.push(r);
+      buf[matchCount++] = r;
     }
   }
 
-  const matchCount = matchingIndices.length;
+  if (matchCount === nRows) {
+    return null;
+  }
+  return buf.subarray(0, matchCount);
+}
+
+export function filterMatrix(matrix: Value[][], filters: Filter[], schema: Schema[]): Value[][] {
+  const indices = filterRowIndices(matrix, filters, schema);
+  if (indices === null) {
+    return matrix;
+  }
+  const matchCount = indices.length;
   if (matchCount === 0) {
     return matrix.map(() => []);
   }
-  if (matchCount === nRows) {
-    return matrix;
-  }
 
+  const nCols = matrix.length;
   const result: Value[][] = new Array(nCols);
   for (let c = 0; c < nCols; c++) {
     const srcCol = matrix[c];
     const dstCol = new Array<Value>(matchCount);
     for (let i = 0; i < matchCount; i++) {
-      dstCol[i] = srcCol[matchingIndices[i]];
+      dstCol[i] = srcCol[indices[i]];
     }
     result[c] = dstCol;
   }

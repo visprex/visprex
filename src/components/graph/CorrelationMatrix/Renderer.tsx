@@ -1,144 +1,172 @@
-import { memo, useMemo } from "react";
-import { createBandScale, interpolateCorrelationColor } from "@/utils/scales";
-import { InteractionData } from "./CorrelationMatrix";
+import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { CorrelationMatrixData } from '@/core';
+import { interpolateCorrelationColor } from '@/utils/scales';
+import { InteractionData } from './CorrelationMatrix';
 
 type RendererProps = {
   width: number;
   height: number;
-  data: { x: string; y: string; coef: number }[];
+  data: CorrelationMatrixData;
   setHoveredCell: (hoveredCell: InteractionData | null) => void;
 };
 
 const MARGIN = { top: 10, right: 50, bottom: 30, left: 30 };
+const PADDING = 0.01;
 
-export const Renderer = memo(({
-  width,
-  height,
-  data,
-  setHoveredCell,
-}: RendererProps) => {
-  const boundsWidth = width - MARGIN.right - MARGIN.left;
-  const boundsHeight = height - MARGIN.top - MARGIN.bottom;
+export const Renderer = memo(({ width, height, data, setHoveredCell }: RendererProps) => {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const svgRectRef = useRef<DOMRect | null>(null);
+  const lastCellRef = useRef<number>(-1);
 
-  const allYGroups = useMemo(() => [...new Set(data.map((d) => d.y))], [data]);
-  const allXGroups = useMemo(() => [...new Set(data.map((d) => d.x))], [data]);
+  const boundsWidth = Math.max(0, width - MARGIN.right - MARGIN.left);
+  const boundsHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
+  const { keys, values, size } = data;
 
-  const domainIndex = useMemo(() => {
-    const map = new Map<string, number>();
-    for (let i = 0; i < allXGroups.length; i++) {
-      map.set(allXGroups[i], i);
+  useEffect(() => {
+    svgRectRef.current = null;
+  }, [width, height]);
+
+  const geometry = useMemo(() => {
+    if (size === 0) {
+      return { xStep: 0, yStep: 0, xBw: 0, yBw: 0, xStart: 0, yStart: 0 };
     }
-    return map;
-  }, [allXGroups]);
-
-  const xScale = useMemo(
-    () => createBandScale(allXGroups, [0, boundsWidth], 0.01),
-    [allXGroups, boundsWidth]
-  );
-
-  const yScale = useMemo(
-    () => createBandScale(allYGroups, [0, boundsHeight], 0.01),
-    [allYGroups, boundsHeight]
-  );
+    const denom = Math.max(1, size - PADDING + PADDING * 2);
+    const xStep = boundsWidth / denom;
+    const yStep = boundsHeight / denom;
+    return {
+      xStep,
+      yStep,
+      xBw: Math.max(0, xStep * (1 - PADDING)),
+      yBw: Math.max(0, yStep * (1 - PADDING)),
+      xStart: xStep * PADDING,
+      yStart: yStep * PADDING,
+    };
+  }, [size, boundsWidth, boundsHeight]);
 
   const allShapes = useMemo(() => {
-    const xBandwidth = xScale.bandwidth();
-    const yBandwidth = yScale.bandwidth();
+    if (size === 0) return null;
+    const { xStep, yStep, xBw, yBw, xStart, yStart } = geometry;
+    const rects: React.ReactElement[] = [];
 
-    return data.map((d, i) => {
-      const x = xScale(d.x);
-      const y = yScale(d.y);
-
-      if (d.coef === null || x === undefined || y === undefined) {
-        return null;
+    for (let yIdx = 0; yIdx < size; yIdx++) {
+      const y = yStart + yIdx * yStep;
+      for (let xIdx = 0; xIdx <= yIdx; xIdx++) {
+        const coef = values[xIdx * size + yIdx];
+        rects.push(
+          <rect
+            key={xIdx * size + yIdx}
+            x={xStart + xIdx * xStep}
+            y={y}
+            width={xBw}
+            height={yBw}
+            opacity={0.7}
+            fill={Number.isFinite(coef) ? interpolateCorrelationColor(coef) : 'gray'}
+            rx={5}
+            stroke="white"
+          />
+        );
       }
-
-      const yPos = domainIndex.get(d.y) ?? -1;
-      const xPos = domainIndex.get(d.x) ?? -1;
-      if (xPos > yPos) {
-        return null;
-      }
-
-      return (
-        <rect
-          key={i}
-          x={x}
-          y={y}
-          width={xBandwidth}
-          height={yBandwidth}
-          opacity={0.7}
-          fill={Number.isFinite(d.coef) ? interpolateCorrelationColor(d.coef) : "gray"}
-          rx={5}
-          stroke={"white"}
-          onMouseEnter={() => {
-            setHoveredCell({
-              xLabel: d.x,
-              yLabel: d.y,
-              xPos: x + xBandwidth + MARGIN.left,
-              yPos: y + yBandwidth / 2 + MARGIN.top,
-              value: Math.round(d.coef * 100) / 100,
-            });
-          }}
-          onMouseLeave={() => setHoveredCell(null)}
-          cursor="pointer"
-        />
-      );
-    });
-  }, [data, xScale, yScale, domainIndex, setHoveredCell]);
+    }
+    return rects;
+  }, [size, values, geometry]);
 
   const xLabels = useMemo(() => {
-    const halfBandwidth = xScale.bandwidth() / 2;
-    return allXGroups.map((name, i) => {
-      const x = xScale(name);
-
-      if (x === undefined) {
-        return null;
-      }
-      return (
-        <text
-          key={i}
-          x={x + halfBandwidth}
-          y={boundsHeight + 10}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          fontSize={10}
-        >
-          {i}
-        </text>
-      );
-    });
-  }, [allXGroups, xScale, boundsHeight]);
+    const { xStep, xBw, xStart } = geometry;
+    const halfBw = xBw / 2;
+    return keys.map((_, i) => (
+      <text
+        key={i}
+        x={xStart + i * xStep + halfBw}
+        y={boundsHeight + 10}
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fontSize={10}
+      >
+        {i}
+      </text>
+    ));
+  }, [keys, geometry, boundsHeight]);
 
   const yLabels = useMemo(() => {
-    const halfBandwidth = yScale.bandwidth() / 2;
-    return allYGroups.map((name, i) => {
-      const y = yScale(name);
+    const { yStep, yBw, yStart } = geometry;
+    const halfBw = yBw / 2;
+    return keys.map((_, i) => (
+      <text
+        key={i}
+        x={-15}
+        y={yStart + i * yStep + halfBw}
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fontSize={10}
+      >
+        {i}
+      </text>
+    ));
+  }, [keys, geometry]);
 
-      if (y === undefined) {
-        return null;
+  const handleMouseEnter = useCallback(() => {
+    if (svgRef.current) {
+      svgRectRef.current = svgRef.current.getBoundingClientRect();
+    }
+  }, []);
+
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent<SVGSVGElement>) => {
+      if (size === 0 || !svgRef.current) return;
+      const rect = svgRectRef.current ?? svgRef.current.getBoundingClientRect();
+      svgRectRef.current = rect;
+      const mx = e.clientX - rect.left - MARGIN.left;
+      const my = e.clientY - rect.top - MARGIN.top;
+
+      const { xStep, yStep, xBw, yBw, xStart, yStart } = geometry;
+      if (xStep <= 0 || yStep <= 0) return;
+
+      const xIdx = Math.floor((mx - xStart) / xStep);
+      const yIdx = Math.floor((my - yStart) / yStep);
+
+      if (xIdx < 0 || xIdx >= size || yIdx < 0 || yIdx >= size || xIdx > yIdx) {
+        if (lastCellRef.current !== -1) {
+          lastCellRef.current = -1;
+          setHoveredCell(null);
+        }
+        return;
       }
-      return (
-        <text
-          key={i}
-          x={-15}
-          y={y + halfBandwidth}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          fontSize={10}
-        >
-          {i}
-        </text>
-      );
-    });
-  }, [allYGroups, yScale]);
+
+      const cellId = xIdx * size + yIdx;
+      if (cellId === lastCellRef.current) return;
+      lastCellRef.current = cellId;
+
+      const coef = values[cellId];
+      setHoveredCell({
+        xLabel: keys[xIdx],
+        yLabel: keys[yIdx],
+        xPos: xStart + xIdx * xStep + xBw + MARGIN.left,
+        yPos: yStart + yIdx * yStep + yBw / 2 + MARGIN.top,
+        value: Math.round(coef * 100) / 100,
+      });
+    },
+    [size, geometry, values, keys, setHoveredCell]
+  );
+
+  const handleMouseLeave = useCallback(() => {
+    svgRectRef.current = null;
+    if (lastCellRef.current !== -1) {
+      lastCellRef.current = -1;
+      setHoveredCell(null);
+    }
+  }, [setHoveredCell]);
 
   return (
-    <svg width={width} height={height}>
-      <g
-        width={boundsWidth}
-        height={boundsHeight}
-        transform={`translate(${[MARGIN.left, MARGIN.top].join(",")})`}
-      >
+    <svg
+      ref={svgRef}
+      width={width}
+      height={height}
+      onMouseEnter={handleMouseEnter}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      style={{ cursor: 'pointer' }}
+    >
+      <g transform={`translate(${MARGIN.left},${MARGIN.top})`}>
         {allShapes}
         {xLabels}
         {yLabels}
@@ -146,4 +174,4 @@ export const Renderer = memo(({
     </svg>
   );
 });
-Renderer.displayName = "CorrelationMatrixRenderer";
+Renderer.displayName = 'CorrelationMatrixRenderer';

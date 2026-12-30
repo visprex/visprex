@@ -1,6 +1,22 @@
 import { describe, expect, test } from "vitest";
 import { vectorToMatrix, flatten, multiply, transpose, LUDecomposition, inverse } from "./matrix";
-import { generateIdentityMatrix, generateSquareMatrix, isCloseMatrix } from "./utils";
+
+function isCloseMatrix(A: number[][], B: number[][], epsilon = 1e-5): boolean {
+  if (A.length !== B.length || A[0].length !== B[0].length) return false;
+  return A.every((row, i) => row.every((value, j) => Math.abs(value - B[i][j]) < epsilon));
+}
+
+function generateSquareMatrix(n: number, min = 0, max = 10): number[][] {
+  return Array.from({ length: n }, () =>
+    Array.from({ length: n }, () => Math.random() * (max - min) + min)
+  );
+}
+
+function generateIdentityMatrix(n: number): number[][] {
+  return Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))
+  );
+}
 
 describe("Matrix Utilities", () => {
     test("vectorToMatrix should convert a vector to a column matrix", () => {

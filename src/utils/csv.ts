@@ -9,15 +9,32 @@ export type CsvParseOptions = {
   replaceMissingWithZero?: boolean;
 };
 
-const NUMERIC_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+function parseStrictNumber(raw: string): number {
+  const len = raw.length;
+  if (len === 0) return NaN;
+  const c0 = raw.charCodeAt(0);
+  // Must start with '0'-'9', '-', '+', or '.'
+  if ((c0 < 48 || c0 > 57) && c0 !== 45 && c0 !== 43 && c0 !== 46) return NaN;
+  // Reject trailing whitespace
+  if (raw.charCodeAt(len - 1) <= 32) return NaN;
+  // Reject JS hex/binary/octal literals (0x, 0b, 0o)
+  if (len > 1 && c0 === 48) {
+    const c1 = raw.charCodeAt(1);
+    if (c1 === 120 || c1 === 88 || c1 === 98 || c1 === 66 || c1 === 111 || c1 === 79) {
+      return NaN;
+    }
+  }
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : NaN;
+}
 
 function coerceValue(raw: string, wasQuoted: boolean, replaceMissingWithZero: boolean): Value {
   if (replaceMissingWithZero && (raw === "" || raw === "NA" || raw === "NaN")) {
     return 0;
   }
-  if (!wasQuoted && raw.length > 0 && NUMERIC_RE.test(raw)) {
-    const num = Number(raw);
-    if (Number.isFinite(num)) {
+  if (!wasQuoted && raw.length > 0) {
+    const num = parseStrictNumber(raw);
+    if (!Number.isNaN(num)) {
       return num;
     }
   }
@@ -26,49 +43,56 @@ function coerceValue(raw: string, wasQuoted: boolean, replaceMissingWithZero: bo
 
 /**
  * Streaming RFC 4180 CSV parser that writes directly into column-major arrays
- * without allocating intermediate row arrays or row objects.
+ * without allocating intermediate row arrays or per-cell objects.
  */
 export function createStreamingCsvParser(options: CsvParseOptions = {}) {
   const { replaceMissingWithZero = false } = options;
+  const missingFallback: Value = replaceMissingWithZero ? 0 : "";
 
   let keys: string[] | null = null;
+  let headerRow: string[] = [];
   let columns: Value[][] = [];
   let nCols = 0;
+  let colIdx = 0;
 
   let inQuotes = false;
   let fieldQuoted = false;
   let field = "";
-  let currentRow: { value: string; quoted: boolean }[] = [];
   let seenFirstChar = false;
   let pendingQuoteClose = false;
   let skipNextLF = false;
 
-  function flushRow(): void {
-    if (currentRow.length === 0) return;
-    if (currentRow.length === 1 && currentRow[0].value === "" && !currentRow[0].quoted) {
-      currentRow = [];
+  function emitCell(raw: string, quoted: boolean): void {
+    if (keys === null) {
+      headerRow.push(raw);
+    } else if (colIdx < nCols) {
+      columns[colIdx].push(coerceValue(raw, quoted, replaceMissingWithZero));
+    }
+    colIdx++;
+  }
+
+  function endRow(lastRaw: string, lastQuoted: boolean): void {
+    // Skip empty lines (single unquoted empty field)
+    if (colIdx === 0 && lastRaw.length === 0 && !lastQuoted) {
       return;
     }
+    emitCell(lastRaw, lastQuoted);
 
     if (keys === null) {
-      nCols = currentRow.length;
-      keys = new Array<string>(nCols);
+      nCols = headerRow.length;
+      keys = headerRow;
       columns = new Array<Value[]>(nCols);
       for (let c = 0; c < nCols; c++) {
-        keys[c] = currentRow[c].value;
         columns[c] = [];
       }
+      headerRow = [];
     } else {
-      for (let c = 0; c < nCols; c++) {
-        const cell = currentRow[c];
-        if (cell === undefined) {
-          columns[c].push(replaceMissingWithZero ? 0 : "");
-        } else {
-          columns[c].push(coerceValue(cell.value, cell.quoted, replaceMissingWithZero));
-        }
+      while (colIdx < nCols) {
+        columns[colIdx].push(missingFallback);
+        colIdx++;
       }
     }
-    currentRow = [];
+    colIdx = 0;
   }
 
   function pushText(chunk: string): void {
@@ -83,11 +107,11 @@ export function createStreamingCsvParser(options: CsvParseOptions = {}) {
     }
 
     while (i < len) {
-      const ch = chunk[i];
+      const code = chunk.charCodeAt(i);
 
       if (skipNextLF) {
         skipNextLF = false;
-        if (ch === "\n") {
+        if (code === 10) {
           i++;
           continue;
         }
@@ -95,17 +119,17 @@ export function createStreamingCsvParser(options: CsvParseOptions = {}) {
 
       if (pendingQuoteClose) {
         pendingQuoteClose = false;
-        if (ch === '"') {
+        if (code === 34) {
           field += '"';
           i++;
           continue;
         }
         inQuotes = false;
-        // Fall through to handle `ch` outside quotes
+        // Fall through to handle current char outside quotes
       }
 
       if (inQuotes) {
-        if (ch === '"') {
+        if (code === 34) {
           pendingQuoteClose = true;
           i++;
         } else {
@@ -118,21 +142,20 @@ export function createStreamingCsvParser(options: CsvParseOptions = {}) {
             i = nextQuote;
           }
         }
-      } else if (ch === '"' && field.length === 0 && !fieldQuoted) {
+      } else if (code === 34 && field.length === 0 && !fieldQuoted) {
         inQuotes = true;
         fieldQuoted = true;
         i++;
-      } else if (ch === ",") {
-        currentRow.push({ value: field, quoted: fieldQuoted });
+      } else if (code === 44) {
+        emitCell(field, fieldQuoted);
         field = "";
         fieldQuoted = false;
         i++;
-      } else if (ch === "\r" || ch === "\n") {
-        currentRow.push({ value: field, quoted: fieldQuoted });
+      } else if (code === 13 || code === 10) {
+        endRow(field, fieldQuoted);
         field = "";
         fieldQuoted = false;
-        flushRow();
-        if (ch === "\r") {
+        if (code === 13) {
           skipNextLF = true;
         }
         i++;
@@ -141,8 +164,25 @@ export function createStreamingCsvParser(options: CsvParseOptions = {}) {
         let j = i + 1;
         while (j < len) {
           const c = chunk.charCodeAt(j);
-          if (c === 44 || c === 10 || c === 13) break; // ',', '\n', '\r'
+          if (c === 44 || c === 10 || c === 13) break;
           j++;
+        }
+        // Fast path: complete unquoted cell within this chunk
+        if (field.length === 0 && !fieldQuoted && j < len) {
+          const term = chunk.charCodeAt(j);
+          const slice = chunk.slice(i, j);
+          if (term === 44) {
+            emitCell(slice, false);
+            i = j + 1;
+            continue;
+          }
+          // term is '\n' or '\r'
+          endRow(slice, false);
+          if (term === 13) {
+            skipNextLF = true;
+          }
+          i = j + 1;
+          continue;
         }
         field += chunk.slice(i, j);
         i = j;
@@ -155,11 +195,10 @@ export function createStreamingCsvParser(options: CsvParseOptions = {}) {
       inQuotes = false;
       pendingQuoteClose = false;
     }
-    if (field.length > 0 || fieldQuoted || currentRow.length > 0) {
-      currentRow.push({ value: field, quoted: fieldQuoted });
+    if (field.length > 0 || fieldQuoted || colIdx > 0) {
+      endRow(field, fieldQuoted);
       field = "";
       fieldQuoted = false;
-      flushRow();
     }
     return {
       keys: keys ?? [],

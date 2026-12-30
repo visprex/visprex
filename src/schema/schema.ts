@@ -46,6 +46,14 @@ export type Schema = NumberSchema | CategoricalSchema | DateTimeSchema;
 
 export type Value = number | string;
 
+export type Dataset = {
+  id: number;
+  keys: string[];
+  matrix: Value[][];
+  schema: Schema[];
+  rowCount: number;
+};
+
 export const MAX_CATEGORICAL_LEVELS = 20;
 
 export type CategoricalEligibility = {

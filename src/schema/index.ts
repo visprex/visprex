@@ -1,5 +1,6 @@
 import {
   DataType,
+  Dataset,
   Schema,
   NumberSchema,
   CategoricalSchema,
@@ -9,7 +10,15 @@ import {
   CategoricalEligibility,
   getCategoricalEligibility,
 } from './schema';
+import { formatDateTime, parseDateTimeToUnixMs } from './datetime';
 import { inferSchema } from './parser';
 
-export type { Schema, NumberSchema, CategoricalSchema, DateTimeSchema, Value, CategoricalEligibility };
-export { DataType, MAX_CATEGORICAL_LEVELS, getCategoricalEligibility, inferSchema };
+export type { Dataset, Schema, NumberSchema, CategoricalSchema, DateTimeSchema, Value, CategoricalEligibility };
+export {
+  DataType,
+  MAX_CATEGORICAL_LEVELS,
+  getCategoricalEligibility,
+  parseDateTimeToUnixMs,
+  formatDateTime,
+  inferSchema,
+};
