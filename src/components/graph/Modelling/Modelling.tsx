@@ -11,12 +11,12 @@ import {
   linearRegression,
   logisticRegression,
 } from '@/core';
-import { Value, Schema, DataType } from '@/schema';
+import { DataType, Dataset, Schema } from '@/schema';
+import { useMediaQuery } from '@/hooks';
+import { ColumnSelector } from '@/components/ui';
 
 interface ModellingProps {
-  matrix: Value[][];
-  schema: Schema[];
-  keys: string[];
+  dataset: Dataset;
 }
 
 enum ResultColumn {
@@ -25,7 +25,7 @@ enum ResultColumn {
   StdError = 'Standard Error',
   ConfidenceInterval = '95% Conf. Interval',
   ZScore = 'Z-Score',
-  PValue = 'P-Value'
+  PValue = 'P-Value',
 }
 
 type RegressionModelResult =
@@ -44,14 +44,7 @@ const getColumnValue = (model: RegressionModelResult, column: ResultColumn, idx:
     case ResultColumn.Coefficient: {
       const coef = result.coefficients[idx];
       const absZ = Math.abs(result.zScores[idx]);
-      const stars =
-        absZ > 2.58
-          ? '***'
-          : absZ > 1.96
-          ? '**'
-          : absZ > 1.645
-          ? '*'
-          : '';
+      const stars = absZ > 2.58 ? '***' : absZ > 1.96 ? '**' : absZ > 1.645 ? '*' : '';
       return `${coef.toFixed(2)} ${stars}`;
     }
     case ResultColumn.OddsRatio:
@@ -79,35 +72,15 @@ function findDefaultYIdx(schema: Schema[]): number {
   return firstBinaryCat ? firstBinaryCat.index : 0;
 }
 
-export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) => {
+export const Modelling: React.FC<ModellingProps> = ({ dataset }) => {
+  const { matrix, schema, keys } = dataset;
   const [xIdxs, setXIdxs] = useState<number[]>([]);
   const [yIdx, setYIdx] = useState<number>(() => findDefaultYIdx(schema));
   const [referenceOverrides, setReferenceOverrides] = useState<Record<number, string>>({});
   const [positiveClassOverrides, setPositiveClassOverrides] = useState<Record<number, string>>({});
 
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 639px)').matches
-      : false
-  );
+  const isMobile = useMediaQuery('(max-width: 639px)');
   const [selectedColumn, setSelectedColumn] = useState<ResultColumn>(ResultColumn.Coefficient);
-
-  // Reset selections cleanly if a new dataset schema is loaded
-  useEffect(() => {
-    setYIdx(findDefaultYIdx(schema));
-    setXIdxs([]);
-    setReferenceOverrides({});
-    setPositiveClassOverrides({});
-  }, [schema]);
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const mediaQuery = window.matchMedia('(max-width: 639px)');
-    const handleChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
-    setIsMobile(mediaQuery.matches);
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
 
   const columnMeta = useMemo(
     () =>
@@ -116,7 +89,6 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
           return {
             canBeY: true,
             canBeX: true,
-            isBinaryCat: false,
             isHighCardinality: false,
             yTitle: 'Numerical (Linear Regression)',
             xTitle: 'Numerical predictor',
@@ -127,7 +99,6 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
           return {
             canBeY: elig.isBinary,
             canBeX: elig.eligible,
-            isBinaryCat: elig.isBinary,
             isHighCardinality: elig.levelCount > MAX_CATEGORICAL_LEVELS,
             yTitle: elig.isBinary
               ? 'Binary categorical (Logistic Regression)'
@@ -140,7 +111,6 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
         return {
           canBeY: false,
           canBeX: false,
-          isBinaryCat: false,
           isHighCardinality: false,
           yTitle: 'DateTime columns are not supported in modelling',
           xTitle: 'DateTime columns are not supported in modelling',
@@ -191,9 +161,7 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
   }, [isLogistic, selectedColumn]);
 
   const { design, designError } = useMemo(() => {
-    if (xIdxs.length === 0) {
-      return { design: null, designError: null };
-    }
+    if (xIdxs.length === 0) return { design: null, designError: null };
     try {
       return {
         design: buildDesignMatrix(matrix, schema, xIdxs, referenceOverrides, MAX_CATEGORICAL_LEVELS),
@@ -210,33 +178,23 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
   const targetVector = useMemo(() => {
     const rawCol = matrix[yIdx];
     if (!rawCol || !ySchema) return [];
-    if (ySchema.type === DataType.Categorical) {
-      return encodeBinaryTarget(rawCol, positiveLevel);
-    }
-    return rawCol as number[];
+    return ySchema.type === DataType.Categorical
+      ? encodeBinaryTarget(rawCol, positiveLevel)
+      : (rawCol as number[]);
   }, [matrix, yIdx, ySchema, positiveLevel]);
 
   const { model, regressionError } = useMemo<{
     model: RegressionModelResult | null;
     regressionError: string | null;
   }>(() => {
-    if (designError) {
-      return { model: null, regressionError: designError };
-    }
+    if (designError) return { model: null, regressionError: designError };
     if (!design || design.X.length === 0 || targetVector.length === 0) {
       return { model: null, regressionError: null };
     }
     try {
-      if (isLogistic) {
-        return {
-          model: { kind: 'logistic', data: logisticRegression(design.X, targetVector) },
-          regressionError: null,
-        };
-      }
-      return {
-        model: { kind: 'ols', data: linearRegression(design.X, targetVector) },
-        regressionError: null,
-      };
+      return isLogistic
+        ? { model: { kind: 'logistic', data: logisticRegression(design.X, targetVector) }, regressionError: null }
+        : { model: { kind: 'ols', data: linearRegression(design.X, targetVector) }, regressionError: null };
     } catch (err) {
       return {
         model: null,
@@ -259,42 +217,43 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
 
   const references = design?.references ?? [];
 
+  const summaryFooter = (
+    <>
+      <p className="text-xs text-gray-500 text-right mt-2">
+        <span className="mr-4">* p &lt; 0.10</span>
+        <span className="mr-4">** p &lt; 0.05</span>
+        <span>*** p &lt; 0.01</span>
+      </p>
+      {references.length > 0 && (
+        <p className="text-xs text-gray-500 text-center mt-1">
+          Reference categories:{' '}
+          {references.map((r) => `${r.key} = ${r.referenceLevel}`).join(', ')}
+        </p>
+      )}
+      {model?.kind === 'logistic' && (
+        <p className="text-xs text-gray-500 text-center mt-1">
+          Target coding: {ySchema.key} = {positiveLevel} (1) vs {negativeLevel} (0)
+        </p>
+      )}
+    </>
+  );
+
   return (
     <div>
       <div className="flex flex-col items-center justify-center mt-4">
         <h1 className="text-gray-600 font-semibold">Model Specification</h1>
       </div>
       <h4 className="text-gray-500 my-2">Y: Dependent Variable</h4>
-      <div key="y" className="flex overflow-x-auto">
-        {keys.map((key, idx) => {
-          const meta = columnMeta[idx];
-          const disabled = !meta?.canBeY;
-          const active = idx === yIdx;
-          return (
-            <button
-              key={key}
-              disabled={disabled}
-              title={meta?.yTitle}
-              className={`
-                border ${active ? 'bg-indigo-500 text-white' : 'border-indigo-500'}
-                m-1 rounded-md px-2 py-1 text-sm
-                ${active ? 'bg-indigo-500' : 'text-indigo-500'}
-                ${active ? 'opacity-100' : 'opacity-70'}
-                ${disabled ? 'cursor-not-allowed border-gray-400 bg-gray-200 opacity-50' : ''}
-                h-8 whitespace-nowrap text-ellipsis
-              `}
-              onClick={() => {
-                setYIdx(idx);
-                if (xIdxs.includes(idx)) {
-                  setXIdxs((prev) => prev.filter((v) => v !== idx));
-                }
-              }}
-            >
-              {key}
-            </button>
-          );
-        })}
-      </div>
+      <ColumnSelector
+        keys={keys}
+        isActive={(idx) => idx === yIdx}
+        isDisabled={(idx) => !columnMeta[idx]?.canBeY}
+        getTitle={(idx) => columnMeta[idx]?.yTitle}
+        onSelect={(idx) => {
+          setYIdx(idx);
+          setXIdxs((prev) => prev.filter((v) => v !== idx));
+        }}
+      />
       {isLogistic && targetLevels.length === 2 && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-600">
           <span className="font-medium text-gray-500">Positive class (Y = 1):</span>
@@ -319,35 +278,15 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
       )}
 
       <h4 className="text-gray-500 my-2">X: Independent Variables</h4>
-      <div key="x" className="flex overflow-x-auto">
-        {keys.map((key, idx) => {
-          const meta = columnMeta[idx];
-          const isTarget = idx === yIdx;
-          const disabled = !meta?.canBeX || isTarget;
-          const active = xIdxs.includes(idx);
-          const title = isTarget ? 'Currently selected as Y' : meta?.xTitle;
-          return (
-            <button
-              key={key}
-              disabled={disabled}
-              title={title}
-              className={`
-                border ${active ? 'bg-indigo-500 text-white' : 'border-indigo-500'}
-                m-1 rounded-md px-2 py-1 text-sm
-                ${active ? 'bg-indigo-500' : 'text-indigo-500'}
-                ${active ? 'opacity-100' : 'opacity-70'}
-                ${disabled ? 'cursor-not-allowed border-gray-400 bg-gray-200 opacity-50' : ''}
-                h-8 whitespace-nowrap text-ellipsis
-              `}
-              onClick={() =>
-                setXIdxs((prev) => (prev.includes(idx) ? prev.filter((v) => v !== idx) : [...prev, idx]))
-              }
-            >
-              {key}
-            </button>
-          );
-        })}
-      </div>
+      <ColumnSelector
+        keys={keys}
+        isActive={(idx) => xIdxs.includes(idx)}
+        isDisabled={(idx) => !columnMeta[idx]?.canBeX || idx === yIdx}
+        getTitle={(idx) => (idx === yIdx ? 'Currently selected as Y' : columnMeta[idx]?.xTitle)}
+        onSelect={(idx) =>
+          setXIdxs((prev) => (prev.includes(idx) ? prev.filter((v) => v !== idx) : [...prev, idx]))
+        }
+      />
       {hasHighCardinalityColumns && (
         <p className="mt-1 text-xs text-gray-500">
           Categorical columns with more than {MAX_CATEGORICAL_LEVELS} unique levels are disabled.
@@ -427,102 +366,66 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
                 </>
               )}
             </div>
-            {isMobile ? (
-              <div className="flex flex-col items-center text-sm w-full">
-                {model.kind === 'ols' ? (
-                  <p>
-                    <span className="font-semibold text-indigo-900">R²:</span>{' '}
-                    {model.data.rSquared.toFixed(4)}
-                  </p>
-                ) : (
-                  <>
-                    <p>
-                      <span className="font-semibold text-indigo-900">Pseudo-R² (McFadden):</span>{' '}
-                      {model.data.pseudoRSquared.toFixed(4)}
-                    </p>
-                    <p className="mt-1">
-                      <span className="font-semibold text-indigo-900">Accuracy:</span>{' '}
-                      {(model.data.accuracy * 100).toFixed(1)}%
-                    </p>
-                  </>
-                )}
-                <p className="mt-1 mb-2">
-                  <span className="font-semibold text-indigo-900">Sample Size:</span> {sampleSize}
+            <div className="flex flex-col items-center mt-2 text-sm text-gray-700 w-full overflow-x-auto">
+              {model.kind === 'ols' ? (
+                <p>
+                  <span className="font-semibold text-indigo-900">R²:</span>{' '}
+                  {model.data.rSquared.toFixed(4)}
                 </p>
-
-                <select
-                  className="border border-indigo-400 rounded-md px-3 py-1 text-sm mb-4 w-3/4"
-                  value={selectedColumn}
-                  onChange={(e) => setSelectedColumn(e.target.value as ResultColumn)}
-                >
-                  {columnOptions.map((col) => (
-                    <option key={col} value={col}>
-                      {col}
-                    </option>
-                  ))}
-                </select>
-                <div className="w-full overflow-x-auto">
-                  <table className="w-full table-auto border-collapse border border-gray-300">
-                    <thead>
-                      <tr>
-                        <th className="border px-4 py-2">Variable</th>
-                        <th className="border px-4 py-2">{selectedColumn}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map(({ key, idx }) => (
-                        <tr key={key}>
-                          <td className="border px-4 py-2">
-                            <i className="font-semibold text-indigo-900">{key}</i>
-                          </td>
-                          <td className="border px-4 py-2">
-                            {getColumnValue(model, selectedColumn, idx)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              ) : (
+                <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
+                  <p>
+                    <span className="font-semibold text-indigo-900">Pseudo-R² (McFadden):</span>{' '}
+                    {model.data.pseudoRSquared.toFixed(4)}
+                  </p>
+                  <p>
+                    <span className="font-semibold text-indigo-900">Accuracy:</span>{' '}
+                    {(model.data.accuracy * 100).toFixed(1)}%
+                  </p>
                 </div>
-                <p className="text-xs text-gray-500 text-right mt-2">
-                  <span className="mr-4">* p &lt; 0.10</span>
-                  <span className="mr-4">** p &lt; 0.05</span>
-                  <span>*** p &lt; 0.01</span>
-                </p>
-                {references.length > 0 && (
-                  <p className="text-xs text-gray-500 text-center mt-1">
-                    Reference categories:{' '}
-                    {references.map((r) => `${r.key} = ${r.referenceLevel}`).join(', ')}
-                  </p>
-                )}
-                {model.kind === 'logistic' && (
-                  <p className="text-xs text-gray-500 text-center mt-1">
-                    Target coding: {ySchema.key} = {positiveLevel} (1) vs {negativeLevel} (0)
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-col items-center mt-4 text-sm text-gray-700 w-full overflow-x-auto">
-                {model.kind === 'ols' ? (
-                  <p>
-                    <span className="font-semibold text-indigo-900">R²:</span>{' '}
-                    {model.data.rSquared.toFixed(4)}
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap items-center justify-center gap-6">
-                    <p>
-                      <span className="font-semibold text-indigo-900">Pseudo-R² (McFadden):</span>{' '}
-                      {model.data.pseudoRSquared.toFixed(4)}
-                    </p>
-                    <p>
-                      <span className="font-semibold text-indigo-900">Accuracy:</span>{' '}
-                      {(model.data.accuracy * 100).toFixed(1)}%
-                    </p>
+              )}
+              <p className="mt-1 mb-2">
+                <span className="font-semibold text-indigo-900">Sample Size:</span> {sampleSize}
+              </p>
+
+              {isMobile ? (
+                <>
+                  <select
+                    className="border border-indigo-400 rounded-md px-3 py-1 text-sm mb-4 w-3/4"
+                    value={selectedColumn}
+                    onChange={(e) => setSelectedColumn(e.target.value as ResultColumn)}
+                  >
+                    {columnOptions.map((col) => (
+                      <option key={col} value={col}>
+                        {col}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full table-auto border-collapse border border-gray-300">
+                      <thead>
+                        <tr>
+                          <th className="border px-4 py-2">Variable</th>
+                          <th className="border px-4 py-2">{selectedColumn}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map(({ key, idx }) => (
+                          <tr key={key}>
+                            <td className="border px-4 py-2">
+                              <i className="font-semibold text-indigo-900">{key}</i>
+                            </td>
+                            <td className="border px-4 py-2">
+                              {getColumnValue(model, selectedColumn, idx)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                )}
-                <p className="mt-1">
-                  <span className="font-semibold text-indigo-900">Sample Size:</span> {sampleSize}
-                </p>
-                <table className="table-auto border-collapse border border-gray-400 mt-4 min-w-full">
+                </>
+              ) : (
+                <table className="table-auto border-collapse border border-gray-400 mt-2 min-w-full">
                   <thead>
                     <tr>
                       <th className="border px-4 py-2">Variable</th>
@@ -568,24 +471,9 @@ export const Modelling: React.FC<ModellingProps> = ({ matrix, schema, keys }) =>
                     ))}
                   </tbody>
                 </table>
-                <p className="text-xs text-gray-500 text-right mt-2">
-                  <span className="mr-4">* p &lt; 0.10</span>
-                  <span className="mr-4">** p &lt; 0.05</span>
-                  <span>*** p &lt; 0.01</span>
-                </p>
-                {references.length > 0 && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    Reference categories:{' '}
-                    {references.map((r) => `${r.key} = ${r.referenceLevel}`).join(', ')}
-                  </p>
-                )}
-                {model.kind === 'logistic' && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    Target coding: {ySchema.key} = {positiveLevel} (1) vs {negativeLevel} (0)
-                  </p>
-                )}
-              </div>
-            )}
+              )}
+              {summaryFooter}
+            </div>
           </>
         ) : regressionError ? (
           <div className="my-4 text-red-500 text-center">{regressionError}</div>

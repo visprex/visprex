@@ -6,15 +6,27 @@ export type Correlation = {
   coef: number;
 };
 
-export function calculateCorrelations(matrix: Value[][], schema: Schema[]): Correlation[] {
+export type CorrelationMatrixData = {
+  keys: string[];
+  values: Float64Array;
+  size: number;
+};
+
+/**
+ * Computes the symmetric K x K Pearson correlation matrix into a flat Float64Array
+ * without allocating K^2 cell objects.
+ */
+export function calculateCorrelationMatrix(matrix: Value[][], schema: Schema[]): CorrelationMatrixData {
   const nCols = matrix.length;
-  if (nCols === 0) return [];
+  if (nCols === 0) return { keys: [], values: new Float64Array(0), size: 0 };
   const nRows = matrix[0].length;
 
   const centered: (Float64Array | null)[] = new Array(nCols);
   const norms = new Float64Array(nCols);
+  const keys = new Array<string>(nCols);
 
   for (let c = 0; c < nCols; c++) {
+    keys[c] = schema[c].key;
     if (schema[c].type !== DataType.Number) {
       centered[c] = null;
       norms[c] = NaN;
@@ -57,16 +69,23 @@ export function calculateCorrelations(matrix: Value[][], schema: Schema[]): Corr
     }
   }
 
-  const correlations: Correlation[] = new Array(nCols * nCols);
+  return { keys, values: coefMatrix, size: nCols };
+}
+
+export function calculateCorrelations(matrix: Value[][], schema: Schema[]): Correlation[] {
+  const { keys, values, size } = calculateCorrelationMatrix(matrix, schema);
+  if (size === 0) return [];
+
+  const correlations: Correlation[] = new Array(size * size);
   let idx = 0;
-  for (let colX = 0; colX < nCols; colX++) {
-    const keyX = schema[colX].key;
-    const rowOffset = colX * nCols;
-    for (let colY = 0; colY < nCols; colY++) {
+  for (let colX = 0; colX < size; colX++) {
+    const keyX = keys[colX];
+    const rowOffset = colX * size;
+    for (let colY = 0; colY < size; colY++) {
       correlations[idx++] = {
         x: keyX,
-        y: schema[colY].key,
-        coef: coefMatrix[rowOffset + colY],
+        y: keys[colY],
+        coef: values[rowOffset + colY],
       };
     }
   }

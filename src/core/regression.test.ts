@@ -9,7 +9,7 @@ import {
   getDefaultPositiveLevel,
   linearRegression,
   logisticRegression,
-} from "./regression";
+} from "./modelling";
 
 describe("linearRegression", () => {
   
